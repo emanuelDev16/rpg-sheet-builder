@@ -252,6 +252,18 @@ function getQuickDicePresets(systemId: SystemId): string[] {
   return ['1d20', '1d20+5', '1d8+3', '2d6'];
 }
 
+function getCyberpunkExplosion(entry: RollLogEntry): { kind: 'crit' | 'fumble'; baseDie: number; explosionDie: number } | null {
+  if (entry.isPoolRoll || entry.d20Dice || !entry.rolls || entry.rolls.length < 2) return null;
+  const formula = typeof entry.formula === 'string' ? entry.formula : '';
+  const id = typeof entry.id === 'string' ? entry.id : '';
+  if (!/^\s*1d10(?:\s*[+-]|$)/i.test(formula) && !id.startsWith('log_cp_')) return null;
+  const [baseDie, explosionDie] = entry.rolls;
+  if (typeof explosionDie !== 'number' || !Number.isFinite(explosionDie)) return null;
+  if (entry.isCritical && baseDie === 10) return { kind: 'crit', baseDie, explosionDie };
+  if (entry.isFumble && baseDie === 1) return { kind: 'fumble', baseDie, explosionDie };
+  return null;
+}
+
 export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
   logs,
   sheet,
@@ -496,6 +508,7 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                   normalDiceCount > 0 &&
                   !entry.isWillpowerReroll &&
                   !isRerollArmed;
+                const cpExplosion = getCyberpunkExplosion(entry);
 
                 return (
                   <article
@@ -678,13 +691,27 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                             </span>
                           )}
                           {entry.isCritical && (
-                            <span className="font-mono-tech text-[10px] font-bold px-1.5 py-0.5 bg-[var(--accent-primary)] text-[var(--accent-contrast)] border border-[var(--border-color)] rounded-[var(--radius-pill)]">
-                              {entry.d20Dice ? t.t('sidebar.roll.nat20Badge') : t.t('sidebar.roll.crit20')}
+                            <span
+                              data-testid={cpExplosion?.kind === 'crit' && idx === 0 ? 'latest-roll-cp-crit-badge' : undefined}
+                              className={`font-mono-tech text-[10px] font-bold px-1.5 py-0.5 bg-[var(--accent-primary)] text-[var(--accent-contrast)] border border-[var(--border-color)] rounded-[var(--radius-pill)]${cpExplosion?.kind === 'crit' ? ' cp-badge--accent' : ''}`}
+                            >
+                              {cpExplosion?.kind === 'crit'
+                                ? t.t('cyberpunk.combat.critBadge')
+                                : entry.d20Dice
+                                  ? t.t('sidebar.roll.nat20Badge')
+                                  : t.t('sidebar.roll.crit20')}
                             </span>
                           )}
                           {entry.isFumble && (
-                            <span className="font-mono-tech text-[10px] font-bold px-1.5 py-0.5 bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border border-[var(--accent-danger)] rounded-[var(--radius-pill)]">
-                              {entry.d20Dice ? t.t('sidebar.roll.nat1Badge') : t.t('sidebar.roll.fumble1')}
+                            <span
+                              data-testid={cpExplosion?.kind === 'fumble' && idx === 0 ? 'latest-roll-cp-fumble-badge' : undefined}
+                              className={`font-mono-tech text-[10px] font-bold px-1.5 py-0.5 bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border border-[var(--accent-danger)] rounded-[var(--radius-pill)]${cpExplosion?.kind === 'fumble' ? ' cp-badge--danger' : ''}`}
+                            >
+                              {cpExplosion?.kind === 'fumble'
+                                ? t.t('cyberpunk.combat.fumbleBadge')
+                                : entry.d20Dice
+                                  ? t.t('sidebar.roll.nat1Badge')
+                                  : t.t('sidebar.roll.fumble1')}
                             </span>
                           )}
                         </div>
@@ -731,6 +758,26 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                         </div>
                       );
                     })()}
+
+                    {cpExplosion && (
+                      <div
+                        className="flex flex-wrap items-center gap-1 my-1.5"
+                        aria-label={t.t('sidebar.diceResultsAria')}
+                      >
+                        <span
+                          data-testid={idx === 0 ? 'latest-cp-exploding-die' : undefined}
+                          className={`die-chip text-[10px] px-1.5 py-0.5 border font-mono-tech font-bold tabular-nums ${
+                            cpExplosion.kind === 'crit'
+                              ? 'cp-badge--accent bg-[var(--accent-primary)] text-[var(--accent-contrast)] border-[var(--border-color)]'
+                              : 'cp-badge--danger bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border-[var(--accent-danger)]'
+                          }`}
+                        >
+                          {cpExplosion.kind === 'crit'
+                            ? `${cpExplosion.baseDie} (+${cpExplosion.explosionDie})`
+                            : `${cpExplosion.baseDie} (-${cpExplosion.explosionDie})`}
+                        </span>
+                      </div>
+                    )}
 
                     <RollDiceChips
                       entry={entry}

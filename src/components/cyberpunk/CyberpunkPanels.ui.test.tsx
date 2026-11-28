@@ -3,9 +3,12 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { CyberpunkCyberwarePanel } from './CyberpunkCyberwarePanel';
 import { CyberpunkWeaponsPanel } from './CyberpunkWeaponsPanel';
+import { BentoCard } from '../BentoCard';
+import { RollLogSidebar } from '../RollLogSidebar';
 import { createDefaultCyberpunkState, type CyberpunkState } from '../../core/cyberpunkRules';
 import { getTranslations } from '../../core/i18n';
-import { createFreshSheetForSystem, type CharacterSheetState } from '../../core/sheetModel';
+import { createFreshSheetForSystem, evaluateSheet, type CharacterSheetState, type RollLogEntry } from '../../core/sheetModel';
+import { cyberpunkAdapter } from '../../core/systems/cyberpunkAdapter';
 import { useCyberpunkHandlers } from '../../hooks/useCyberpunkHandlers';
 
 const i18n = getTranslations('pt-BR');
@@ -135,5 +138,59 @@ describe('CyberpunkWeaponsPanel & CyberpunkCyberwarePanel UI (JSDOM)', () => {
     fireEvent.click(screen.getByTestId(`cp-cyberware-remove-${firstId}`));
     expect(screen.queryByTestId(`cp-cyberware-row-${firstId}`)).toBeNull();
     expect(screen.getByTestId('cp-humanity-value').textContent).toBe('46 / 60');
+  });
+
+  it('renders exploding 10 (+X) / 1 (-X) and badges in RollLogSidebar without altering D&D 5e or WoD logs', () => {
+    const logs: RollLogEntry[] = [
+      { id: 'log_cp_1', timestamp: '10:00', label: '1D10 EXPLOSIVO', total: 22, formula: '1d10 + 5', breakdown: '1d10[10] + CRIT +1D10[+7] + 5 = 22', rolls: [10, 7], isCritical: true, isFumble: false },
+      { id: 'log_cp_2', timestamp: '10:01', label: '1D10 EXPLOSIVO', total: -5, formula: '1d10 - 2', breakdown: '1d10[1] - FUMBLE -1D10[-4] - 2 = -5', rolls: [1, 4], isCritical: false, isFumble: true },
+      { id: 'log_d20_1', timestamp: '10:02', label: 'ATAQUE', total: 23, formula: '1d20 + 3', breakdown: 'd20[20] → 20 + 3 = 23', d20Dice: [20], d20Kept: 20, isCritical: true, isFumble: false },
+      { id: 'log_wod_1', timestamp: '10:03', label: 'BRIGA', total: 3, formula: '2d10@6', breakdown: '2d10[10, 6] ≥6', rolls: [10, 6], isPoolRoll: true, isCritical: true, outcome: 'success' },
+    ];
+    render(<RollLogSidebar logs={logs} systemId="cyberpunk" systemName="NET//RUNNER D10 PROTOCOL" t={i18n.sidebar} onQuickRoll={() => {}} onClearLogs={() => {}} />);
+
+    expect(screen.getByTestId('latest-cp-exploding-die').textContent).toBe('10 (+7)');
+    expect(screen.getByTestId('latest-roll-cp-crit-badge').textContent).toBe(i18n.t('cyberpunk.combat.critBadge'));
+    expect(screen.getByText('1 (-4)')).toBeTruthy();
+    expect(screen.getByText(i18n.t('cyberpunk.combat.fumbleBadge'))).toBeTruthy();
+    expect(screen.getByText('d20: 20')).toBeTruthy();
+    expect(screen.getByText(i18n.t('sidebar.roll.nat20Badge'))).toBeTruthy();
+    expect(screen.queryByText('10 (+6)')).toBeNull();
+  });
+
+  it('lazy-dispatches Cyberpunk combat panel in BentoCard only in Play mode', async () => {
+    const noop = () => {};
+    const BentoHarness: React.FC<{ mode: 'jogo' | 'edicao' }> = ({ mode }) => {
+      const [sheet, setSheet] = useState<CharacterSheetState>(() => createFreshSheetForSystem('cyberpunk'));
+      const handlers = useCyberpunkHandlers({ updateSheet: (updater) => setSheet((prev) => updater(prev)), t: i18n });
+      const combatCard = sheet.cards.find((c) => c.id === 'card_combate')!;
+      return (
+        <BentoCard
+          card={combatCard}
+          mode={mode}
+          systemId="cyberpunk"
+          adapter={cyberpunkAdapter}
+          evaluation={evaluateSheet(sheet)}
+          t={i18n.cards}
+          cyberpunkContext={{ state: sheet.cyberpunkState ?? createDefaultCyberpunkState(), hp: { current: 12, max: 12 }, ...handlers }}
+          onChangeValue={noop}
+          onAdjustResource={noop}
+          onRoll={noop}
+          onAddRow={noop}
+          onUpdateRow={noop}
+          onRemoveRow={noop}
+          onUpdateSchema={noop}
+          onRemoveField={noop}
+          onAddField={noop}
+          onUpdateCard={noop}
+          onRemoveCard={noop}
+        />
+      );
+    };
+
+    const { rerender } = render(<BentoHarness mode="jogo" />);
+    expect(await screen.findByTestId('cyberpunk-combat-panel')).toBeTruthy();
+    rerender(<BentoHarness mode="edicao" />);
+    expect(screen.queryByTestId('cyberpunk-combat-panel')).toBeNull();
   });
 });

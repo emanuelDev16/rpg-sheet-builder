@@ -63,6 +63,8 @@ import { FieldPrimitive } from './FieldPrimitives';
 import { isFullWidthBentoCard } from '../utils/bentoLayout';
 import { getSystemAdapter } from '../core/systems/registry';
 import type { SystemAdapter } from '../core/systems/types';
+import type { CyberpunkState } from '../core/cyberpunkRules';
+import type { UseCyberpunkHandlersResult } from '../hooks/useCyberpunkHandlers';
 
 const WodStructuredBlocks = React.lazy(() =>
   import('./WodStructuredBlocks').then((m) => ({ default: m.WodStructuredBlocks })),
@@ -75,6 +77,15 @@ const Dnd5eCombatPanel = React.lazy(() =>
 );
 const Dnd5eSpellSlotsPanel = React.lazy(() =>
   import('./dnd5e/Dnd5eSpellSlotsPanel').then((m) => ({ default: m.Dnd5eSpellSlotsPanel })),
+);
+const CyberpunkCombatPanel = React.lazy(() =>
+  import('./cyberpunk/CyberpunkCombatPanel').then((m) => ({ default: m.CyberpunkCombatPanel })),
+);
+const CyberpunkWeaponsPanel = React.lazy(() =>
+  import('./cyberpunk/CyberpunkWeaponsPanel').then((m) => ({ default: m.CyberpunkWeaponsPanel })),
+);
+const CyberpunkCyberwarePanel = React.lazy(() =>
+  import('./cyberpunk/CyberpunkCyberwarePanel').then((m) => ({ default: m.CyberpunkCyberwarePanel })),
 );
 
 const LazyCardPanelFallback: React.FC<{ label: string }> = ({ label }) => (
@@ -103,6 +114,52 @@ const DND5E_PANELS: Record<string, Dnd5ePanelRenderer> = {
     />
   ),
   card_arcano: (ctx, t) => <Dnd5eSpellSlotsPanel dnd5eState={ctx.state} abilityScores={ctx.abilityScores} t={t} onChangeSpellAbility={ctx.onChangeSpellAbility} onAdjustSlotMax={ctx.onAdjustSlotMax} onToggleSlotUsed={ctx.onToggleSlotUsed} onRollSpellAttack={ctx.onRollCheck} />,
+};
+
+type CyberpunkPanelRenderer = (ctx: CyberpunkCardContext, t: AppTranslations['cards']) => React.ReactNode;
+
+const renderCyberpunkCombat: CyberpunkPanelRenderer = (ctx, t) => (
+  <CyberpunkCombatPanel
+    cyberpunkState={ctx.state}
+    currentHp={ctx.hp.current}
+    maxHp={ctx.hp.max}
+    t={t}
+    handleApplyArmorDamage={ctx.handleApplyArmorDamage}
+    handleRepairArmorSp={ctx.handleRepairArmorSp}
+    handleAddCriticalInjury={ctx.handleAddCriticalInjury}
+    handleToggleCriticalInjury={ctx.handleToggleCriticalInjury}
+    handleRemoveCriticalInjury={ctx.handleRemoveCriticalInjury}
+    handleExplodingD10Roll={ctx.handleExplodingD10Roll}
+  />
+);
+const renderCyberpunkWeapons: CyberpunkPanelRenderer = (ctx, t) => (
+  <CyberpunkWeaponsPanel
+    cyberpunkState={ctx.state}
+    t={t}
+    handleFireWeapon={ctx.handleFireWeapon}
+    handleReloadWeapon={ctx.handleReloadWeapon}
+    handleAddWeapon={ctx.handleAddWeapon}
+    handleRemoveWeapon={ctx.handleRemoveWeapon}
+  />
+);
+const renderCyberpunkCyberware: CyberpunkPanelRenderer = (ctx, t) => (
+  <CyberpunkCyberwarePanel
+    cyberpunkState={ctx.state}
+    t={t}
+    handleAddCyberware={ctx.handleAddCyberware}
+    handleUpdateCyberware={ctx.handleUpdateCyberware}
+    handleRemoveCyberware={ctx.handleRemoveCyberware}
+  />
+);
+
+/** Cyberpunk interactive panels, dispatched by card id when the active adapter is `cyberpunk`. */
+const CYBERPUNK_PANELS: Record<string, CyberpunkPanelRenderer> = {
+  card_combate: renderCyberpunkCombat,
+  card_cyberpunk_combat: renderCyberpunkCombat,
+  card_inventario: renderCyberpunkWeapons,
+  card_cyberpunk_weapons: renderCyberpunkWeapons,
+  card_arcano: renderCyberpunkCyberware,
+  card_cyberpunk_cyberware: renderCyberpunkCyberware,
 };
 
 const DND_SUPPRESSED_IDS_BY_CARD: Record<string, Set<string>> = {
@@ -146,6 +203,11 @@ export interface Dnd5eCardContext {
   onChangeSpellAbility: (ability: Dnd5eSpellcastingAbilityKey) => void;
   onAdjustSlotMax: (level: number, delta: number) => void;
   onToggleSlotUsed: (level: number, slotIndex: number) => void;
+}
+
+export interface CyberpunkCardContext extends UseCyberpunkHandlersResult {
+  state: CyberpunkState;
+  hp: { current: number; max: number };
 }
 
 interface BentoCardProps {
@@ -231,6 +293,7 @@ interface BentoCardProps {
   onUpdateHaven?: (id: string, patch: Partial<Omit<HavenEntry, 'id'>>) => void;
   onRemoveHaven?: (id: string) => void;
   dnd5eContext?: Dnd5eCardContext;
+  cyberpunkContext?: CyberpunkCardContext;
   /** Active system adapter; resolved from `systemId`/`rulePreset` when omitted. */
   adapter?: SystemAdapter;
 }
@@ -332,6 +395,7 @@ export const BentoCard: React.FC<BentoCardProps> = ({
   onUpdateHaven,
   onRemoveHaven,
   dnd5eContext,
+  cyberpunkContext,
   adapter: adapterProp,
 }) => {
   const [newFieldLabel, setNewFieldLabel] = useState('');
@@ -552,6 +616,9 @@ export const BentoCard: React.FC<BentoCardProps> = ({
       ? DND5E_PANELS[card.id]
       : undefined;
   const isDnd5eInteractive = Boolean(dnd5ePanel && dnd5eContext);
+  const cyberpunkPanel =
+    adapter.id === 'cyberpunk' && mode === 'jogo' ? CYBERPUNK_PANELS[card.id] : undefined;
+  const isCyberpunkInteractive = Boolean(cyberpunkPanel && cyberpunkContext);
   const fieldsToRender =
     isWodCombatCard && mode === 'jogo'
       ? rawFieldsToRender.filter((f) => {
@@ -1306,7 +1373,7 @@ export const BentoCard: React.FC<BentoCardProps> = ({
           </Suspense>
         )}
 
-        {fieldsToRender.length === 0 && !isWodDossierCard && !isDnd5eInteractive && (
+        {fieldsToRender.length === 0 && !isWodDossierCard && !isDnd5eInteractive && !isCyberpunkInteractive && (
           <div
             data-testid={mode === 'jogo' ? `empty-card-play-${card.id}` : `empty-card-edit-${card.id}`}
             className="no-print print:hidden p-3 border-[length:var(--border-width)] border-dashed border-[var(--border-color)]/45 rounded-[var(--radius-card)] bg-[var(--bg-card-alt)] flex flex-col gap-2"
@@ -1331,6 +1398,12 @@ export const BentoCard: React.FC<BentoCardProps> = ({
         {dnd5ePanel && dnd5eContext && (
           <Suspense fallback={<LazyCardPanelFallback label={t.t('app.loadingWorkspace')} />}>
             {dnd5ePanel(dnd5eContext, t)}
+          </Suspense>
+        )}
+
+        {cyberpunkPanel && cyberpunkContext && (
+          <Suspense fallback={<LazyCardPanelFallback label={t.t('app.loadingWorkspace')} />}>
+            {cyberpunkPanel(cyberpunkContext, t)}
           </Suspense>
         )}
 
