@@ -39,14 +39,14 @@ for (const f of walk('.agent/rules').filter((p) => p.endsWith('.md'))) {
   report(n <= 40, `${rel} <= 40 linhas`, `${n}`);
 }
 
-// 2. Tamanho dos componentes modulares (dnd5e e progression)
-for (const dir of ['src/components/dnd5e', 'src/components/progression']) {
+// 2. Tamanho dos componentes modulares (dnd5e, cyberpunk e progression)
+for (const dir of ['src/components/dnd5e', 'src/components/cyberpunk', 'src/components/progression']) {
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.tsx') && !/\.(?:test|spec)\.tsx$/.test(f)) : [];
   if (!files.length) report(true, `${dir}/*.tsx`, 'nenhum arquivo');
   for (const f of files) {
     const n = lines(join(dir, f));
-    const maxLines = dir.endsWith('dnd5e') ? 220 : 200;
-    report(n <= 200, `${dir}/${f} <= ${maxLines} linhas`, `${n}`, n <= maxLines || WARN_SIZE);
+    const maxLines = dir.endsWith('dnd5e') || dir.endsWith('cyberpunk') ? 220 : 200;
+    report(n <= maxLines, `${dir}/${f} <= ${maxLines} linhas`, `${n}`, WARN_SIZE);
   }
 }
 

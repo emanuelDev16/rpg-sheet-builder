@@ -88,8 +88,10 @@ import {
   WodPoolOptions,
 } from './core/formula';
 import { normalizeDnd5eState } from './core/dnd5eRules';
+import { normalizeCyberpunkState } from './core/cyberpunkRules';
 import { getSystemAdapter } from './core/systems/registry';
 import { useDnd5eHandlers } from './hooks/useDnd5eHandlers';
+import { useCyberpunkHandlers } from './hooks/useCyberpunkHandlers';
 import { isDiceAudioMuted, playDiceClatter, setDiceAudioMuted } from './core/diceAudio';
 import {
   AppLanguage,
@@ -127,7 +129,7 @@ import { type WodComposedRollRequest } from './utils/wodPoolComposer';
 import { TopBar } from './components/TopBar';
 import { TabNav } from './components/TabNav';
 import { SheetSearchBar } from './components/SheetSearchBar';
-import { BentoCard } from './components/BentoCard';
+import { BentoCard, type CyberpunkCardContext } from './components/BentoCard';
 import { BentoGridSkeleton } from './components/BentoGridSkeleton';
 import { CustomCardBuilder } from './components/CustomCardBuilder';
 import { StatusBar } from './components/StatusBar';
@@ -1474,6 +1476,36 @@ function HydratedAppWorkspace({
     showToast: showMobileToastWithTimeout,
   });
 
+  const cyberpunkHandlers = useCyberpunkHandlers({
+    updateSheet: setSheet,
+    t,
+    triggerFlash,
+    showToast: showMobileToastWithTimeout,
+  });
+
+  const cyberpunkContext = useMemo<CyberpunkCardContext | undefined>(() => {
+    if (systemAdapter.id !== 'cyberpunk') return undefined;
+    const hpField = sheet.cards
+      .flatMap((c) => c.fields)
+      .find((f) => {
+        const k = f.key.trim().toLowerCase();
+        return f.kind === 'resource' && (f.id === 'f_pv' || f.id === 'f_hp' || k === 'pv' || k === 'hp');
+      });
+    const maxHp = Math.max(
+      1,
+      Math.round(typeof hpField?.max === 'number' && Number.isFinite(hpField.max) ? hpField.max : 12),
+    );
+    const currentHp =
+      typeof hpField?.value === 'number' && Number.isFinite(hpField.value)
+        ? Math.round(hpField.value)
+        : maxHp;
+    return {
+      state: normalizeCyberpunkState(sheet.cyberpunkState),
+      hp: { current: currentHp, max: maxHp },
+      ...cyberpunkHandlers,
+    };
+  }, [systemAdapter.id, sheet.cards, sheet.cyberpunkState, cyberpunkHandlers]);
+
   const handleFieldRoll = (field: SheetField) => {
     const expr = field.rollExpr ?? '2d6';
     const isPool = isWodPoolExpression(expr);
@@ -2192,6 +2224,7 @@ function HydratedAppWorkspace({
         })
       }
       dnd5eContext={dnd5eContext}
+      cyberpunkContext={cyberpunkContext}
       onAdjustResource={(fid, delta) =>
         setSheet((prev) => adjustResourceValue(prev, fid, delta))
       }
