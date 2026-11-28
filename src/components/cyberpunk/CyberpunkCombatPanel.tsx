@@ -35,7 +35,7 @@ export const CyberpunkCombatPanel: React.FC<CyberpunkCombatPanelProps> = ({
   const selectedPiece = cyberpunkState.armor[location];
   const isArmorFull = selectedPiece.sp >= selectedPiece.maxSp;
   const wound = getCyberpunkWoundState(currentHp, maxHp);
-  const canAddInjury = injuryName.trim().length > 0;
+  const canAddInjury = injuryName.trim().length > 0 && cyberpunkState.criticalInjuries.length < 20;
   const woundBadgeClass = wound.isMortallyWounded
     ? 'bg-[var(--accent-danger)] text-[var(--accent-danger-contrast)] border-[var(--accent-danger)]'
     : wound.isSeriouslyWounded
