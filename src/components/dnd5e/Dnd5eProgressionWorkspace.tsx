@@ -7,13 +7,15 @@ import {
   setDnd5eSessionsPerLevel, undoLastDnd5eProgression,
 } from '../../core/dnd5eProgression';
 import { type Dnd5eState, formatSignedMod, getAbilityModifier, normalizeDnd5eState } from '../../core/dnd5eRules';
-import type { TranslateFn } from '../../core/i18n';
+import type { AppLanguage, TranslateFn } from '../../core/i18n';
 import type { CharacterSheetState, RollLogEntry } from '../../core/sheetModel';
+import { getSystemAdapter } from '../../core/systems/registry';
+import { Dnd5eLevelGrantsBox } from './Dnd5eLevelGrantsBox';
 import { Dnd5eLevelUpPanel } from './Dnd5eLevelUpPanel';
 import { Dnd5eMilestonePanel } from './Dnd5eMilestonePanel';
 
 export interface Dnd5eProgressionWorkspaceProps {
-  sheet: CharacterSheetState; t: TranslateFn;
+  sheet: CharacterSheetState; t: TranslateFn; lang?: AppLanguage;
   onUpdateSheet: (updater: (prev: CharacterSheetState) => CharacterSheetState) => void;
   onAppendRollLog: (entry: RollLogEntry) => void; onFlash?: (msg: string) => void;
 }
@@ -44,12 +46,14 @@ function syncFields(prev: CharacterSheetState, next: Dnd5eState, maxHp?: number,
 }
 
 export const Dnd5eProgressionWorkspace: React.FC<Dnd5eProgressionWorkspaceProps> = ({
-  sheet, t, onUpdateSheet, onAppendRollLog, onFlash,
+  sheet, t, lang, onUpdateSheet, onAppendRollLog, onFlash,
 }) => {
   const uid = useId();
   const [xpInput, setXpInput] = useState('100');
   const [noteInput, setNoteInput] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const resolvedLang: AppLanguage = lang ?? (t('dnd5e.grimoire.featFallbackCol2') === 'Feat' ? 'en' : t('dnd5e.grimoire.featFallbackCol2') === 'Dote' ? 'es' : 'pt-BR');
+  const catalogLoader = getSystemAdapter(sheet).loadCatalog;
 
   const { dnd5eState, prog, conMod, maxHp, currentHp } = useMemo(() => {
     const fields = sheet.cards.flatMap((c) => c.fields);
@@ -162,6 +166,11 @@ export const Dnd5eProgressionWorkspace: React.FC<Dnd5eProgressionWorkspaceProps>
           />
         </div>
       </div>
+
+      <Dnd5eLevelGrantsBox
+        sheet={sheet} level={dnd5eState.level} lang={resolvedLang} t={t}
+        loadCatalog={catalogLoader} onUpdateSheet={onUpdateSheet} onFlash={onFlash}
+      />
 
       <section className="bento-card p-4 flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">

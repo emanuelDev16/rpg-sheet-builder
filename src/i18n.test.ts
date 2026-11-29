@@ -206,6 +206,12 @@ describe('Strict i18n dictionary parity & fallback', () => {
     expect(translate('en', 'dnd5e.grimoire.useTraitBtn')).toBe('USE');
     expect(translate('pt-BR', 'dnd5e.grimoire.concActivatedTag')).toBe('CONCENTRAÇÃO ATIVA');
     expect(translate('es', 'dnd5e.grimoire.noSlotLabel', { level: 2 })).toBe('SIN ESPACIO (2º)');
+    expect(translate('pt-BR', 'dnd5e.grants.classFeatureBtn', { level: 5 })).toBe('+ TRAÇO DE CLASSE (NV 5)');
+    expect(translate('en', 'dnd5e.grants.classFeatureBtn', { level: 5 })).toBe('+ CLASS FEATURE (LV 5)');
+    expect(translate('es', 'dnd5e.grants.classFeatureBtn', { level: 5 })).toBe('+ RASGO DE CLASE (NV 5)');
+    expect(translate('pt-BR', 'dnd5e.grants.addedToGrimoire', { name: 'Agarrador' })).toBe('Adicionado ao Grimório /02: Agarrador');
+    expect(translate('en', 'dnd5e.grants.addedToGrimoire', { name: 'Grappler' })).toBe('Added to Grimoire /02: Grappler');
+    expect(translate('es', 'dnd5e.grants.asiApplied', { summary: 'FUE 16→18' })).toBe('ASI aplicado: FUE 16→18');
   });
 
   it('provides Cyberpunk combat, weapons, cyberware, and presetI18n translations across pt-BR, en, and es', () => {

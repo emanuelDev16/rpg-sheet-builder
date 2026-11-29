@@ -1,4 +1,5 @@
-import type { Dnd5eHitDieType, Dnd5eState } from './dnd5eRules.ts';
+import { DND5E_ABILITIES, type Dnd5eAbilityKey, type Dnd5eHitDieType, type Dnd5eState } from './dnd5eRules.ts';
+import type { CharacterSheetState } from './sheetModel.ts';
 
 export type Dnd5eProgressionMode = 'xp' | 'milestone';
 export type Dnd5eMilestoneStyle = 'sessions' | 'free';
@@ -229,4 +230,60 @@ export function undoLastDnd5eProgression(
     undone: true, entry, maxHp: nextMaxHp, currentHp: nextCurHp,
     dnd5eState: { ...state.dnd5eState, level: prevLevel, hitDice: { ...state.dnd5eState.hitDice, max: prevLevel, current: Math.min(prevLevel, Math.max(0, state.dnd5eState.hitDice.current)) }, progression: { ...prog, history: nextHistory } },
   };
+}
+
+export const DND5E_ASI_MAX_SCORE = 20;
+export type Dnd5eAsiMode = '+2' | '+1/+1';
+export interface Dnd5eAsiChoice { mode: Dnd5eAsiMode; primaryAttr: Dnd5eAbilityKey; secondaryAttr?: Dnd5eAbilityKey; }
+export type Dnd5eAsiRejectionReason = 'same_attribute' | 'already_capped' | 'missing_attribute';
+export interface Dnd5eAsiChange { attr: Dnd5eAbilityKey; from: number; to: number; delta: number; }
+export interface Dnd5eAsiResult { applied: boolean; sheet: CharacterSheetState; changes: Dnd5eAsiChange[]; reason?: Dnd5eAsiRejectionReason; }
+
+function findAbilityField(sheet: CharacterSheetState, attr: Dnd5eAbilityKey): { fieldId: string; value: number } | null {
+  const meta = DND5E_ABILITIES.find((a) => a.key === attr);
+  if (!meta) return null;
+  for (const card of sheet.cards) {
+    for (const f of card.fields) {
+      if (f.kind === 'number' && (f.id === meta.fieldId || f.key.trim().toLowerCase() === meta.fieldKey)) {
+        const value = typeof f.value === 'number' && Number.isFinite(f.value) ? Math.trunc(f.value) : 10;
+        return { fieldId: f.id, value };
+      }
+    }
+  }
+  return null;
+}
+
+/** Immutably applies a D&D 5e ASI (+2 to one ability or +1/+1 to two distinct abilities), enforcing the 20 cap. */
+export function applyDnd5eAsiChoice(sheet: CharacterSheetState, choice: Dnd5eAsiChoice): Dnd5eAsiResult {
+  const primary = findAbilityField(sheet, choice.primaryAttr);
+  if (!primary) return { applied: false, sheet, changes: [], reason: 'missing_attribute' };
+
+  const targets: Array<{ attr: Dnd5eAbilityKey; fieldId: string; from: number; to: number }> = [];
+  if (choice.mode === '+2') {
+    if (primary.value >= DND5E_ASI_MAX_SCORE) return { applied: false, sheet, changes: [], reason: 'already_capped' };
+    targets.push({ attr: choice.primaryAttr, fieldId: primary.fieldId, from: primary.value, to: Math.min(DND5E_ASI_MAX_SCORE, primary.value + 2) });
+  } else {
+    if (!choice.secondaryAttr) return { applied: false, sheet, changes: [], reason: 'missing_attribute' };
+    if (choice.primaryAttr === choice.secondaryAttr) return { applied: false, sheet, changes: [], reason: 'same_attribute' };
+    const secondary = findAbilityField(sheet, choice.secondaryAttr);
+    if (!secondary) return { applied: false, sheet, changes: [], reason: 'missing_attribute' };
+    if (primary.value >= DND5E_ASI_MAX_SCORE || secondary.value >= DND5E_ASI_MAX_SCORE) {
+      return { applied: false, sheet, changes: [], reason: 'already_capped' };
+    }
+    targets.push(
+      { attr: choice.primaryAttr, fieldId: primary.fieldId, from: primary.value, to: Math.min(DND5E_ASI_MAX_SCORE, primary.value + 1) },
+      { attr: choice.secondaryAttr, fieldId: secondary.fieldId, from: secondary.value, to: Math.min(DND5E_ASI_MAX_SCORE, secondary.value + 1) },
+    );
+  }
+
+  const updates = new Map(targets.map((t) => [t.fieldId, t.to]));
+  const nextSheet: CharacterSheetState = {
+    ...sheet,
+    cards: sheet.cards.map((card) => (
+      card.fields.some((f) => updates.has(f.id))
+        ? { ...card, fields: card.fields.map((f) => (updates.has(f.id) ? { ...f, value: updates.get(f.id)! } : f)) }
+        : card
+    )),
+  };
+  return { applied: true, sheet: nextSheet, changes: targets.map((t) => ({ attr: t.attr, from: t.from, to: t.to, delta: t.to - t.from })) };
 }
