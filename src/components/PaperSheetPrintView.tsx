@@ -1034,7 +1034,10 @@ export function PaperSheetPrintView({ sheet, language, printStyle }: PaperSheetP
       {model.layout === 'dnd5e' && model.dnd5e ? (
         <Dnd5ePages model={model} data={model.dnd5e} />
       ) : null}
-      {model.layout === 'generic' ? <GenericPages model={model} /> : null}
+      {/* shortcut: fallback to generic pages until dedicated CyberpunkPages print component lands */}
+      {model.layout === 'generic' || (model.layout === 'cyberpunk' && Boolean(model.generic)) ? (
+        <GenericPages model={model} />
+      ) : null}
     </div>
   );
 }
