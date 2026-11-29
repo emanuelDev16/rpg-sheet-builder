@@ -7,6 +7,7 @@ import addFormats from 'ajv-formats';
 import { createDefaultDnd5eState, normalizeDnd5eState } from './dnd5eRules.ts';
 import {
   addDnd5eXp,
+  applyDnd5eAsiChoice,
   applyDnd5eLevelUp,
   computeLevelUpHpGain,
   createDefaultDnd5eProgression,
@@ -363,4 +364,60 @@ test('milestone sub-styles, sessions goal progress, free milestones, and normali
   };
   assert.equal(validateAjv(badStyle), false);
   assert.equal(validateSheetPayload(badStyle).valid, false);
+});
+
+test('applyDnd5eAsiChoice handles +2, +1/+1, cap at 20, duplicate rejection, and immutability', () => {
+  const sheet = createDnd5ePreset();
+  const readAttr = (s: typeof sheet, id: string) =>
+    s.cards.flatMap((c) => c.fields).find((f) => f.id === id)?.value;
+  const setAttr = (s: typeof sheet, id: string, value: number) => ({
+    ...s,
+    cards: s.cards.map((c) => ({
+      ...c,
+      fields: c.fields.map((f) => (f.id === id ? { ...f, value } : f)),
+    })),
+  });
+
+  // +2 normal (16 -> 18) and strict immutability
+  const strBefore = readAttr(sheet, 'f_strength');
+  assert.equal(strBefore, 16);
+  const plus2 = applyDnd5eAsiChoice(sheet, { mode: '+2', primaryAttr: 'str' });
+  assert.equal(plus2.applied, true);
+  assert.equal(readAttr(plus2.sheet, 'f_strength'), 18);
+  assert.equal(readAttr(sheet, 'f_strength'), 16);
+  assert.deepEqual(plus2.changes, [{ attr: 'str', from: 16, to: 18, delta: 2 }]);
+
+  // Clamp 19 -> 20
+  const at19 = setAttr(sheet, 'f_strength', 19);
+  const clamped = applyDnd5eAsiChoice(at19, { mode: '+2', primaryAttr: 'str' });
+  assert.equal(clamped.applied, true);
+  assert.equal(readAttr(clamped.sheet, 'f_strength'), 20);
+  assert.deepEqual(clamped.changes, [{ attr: 'str', from: 19, to: 20, delta: 1 }]);
+
+  // Blocked when already at 20
+  const blocked20 = applyDnd5eAsiChoice(clamped.sheet, { mode: '+2', primaryAttr: 'str' });
+  assert.equal(blocked20.applied, false);
+  assert.equal(blocked20.reason, 'already_capped');
+  assert.equal(blocked20.sheet, clamped.sheet);
+
+  // +1/+1 on two distinct attributes (16 -> 17, 15 -> 16)
+  const split = applyDnd5eAsiChoice(sheet, { mode: '+1/+1', primaryAttr: 'str', secondaryAttr: 'con' });
+  assert.equal(split.applied, true);
+  assert.equal(readAttr(split.sheet, 'f_strength'), 17);
+  assert.equal(readAttr(split.sheet, 'f_constitution'), 16);
+  assert.equal(readAttr(sheet, 'f_strength'), 16);
+  assert.equal(readAttr(sheet, 'f_constitution'), 15);
+
+  // Reject same attribute on +1/+1
+  const sameAttr = applyDnd5eAsiChoice(sheet, { mode: '+1/+1', primaryAttr: 'dex', secondaryAttr: 'dex' });
+  assert.equal(sameAttr.applied, false);
+  assert.equal(sameAttr.reason, 'same_attribute');
+  assert.equal(sameAttr.sheet, sheet);
+
+  // Reject +1/+1 when either attribute is already 20 without modifying the other
+  const dex14Str20 = setAttr(sheet, 'f_strength', 20);
+  const cappedSplit = applyDnd5eAsiChoice(dex14Str20, { mode: '+1/+1', primaryAttr: 'str', secondaryAttr: 'dex' });
+  assert.equal(cappedSplit.applied, false);
+  assert.equal(cappedSplit.reason, 'already_capped');
+  assert.equal(readAttr(cappedSplit.sheet, 'f_dexterity'), 14);
 });

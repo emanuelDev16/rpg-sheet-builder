@@ -2779,6 +2779,24 @@ select:focus-visible,
   border-color: var(--accent-primary);
 }
 
+.dnd5e-grants-asi {
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-strip);
+}
+
+.dnd5e-grants-select {
+  min-height: 36px;
+  font-size: 16px;
+}
+
+.dnd5e-grants-feedback {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-card-alt);
+  color: var(--ink-primary);
+}
+
 .dnd5e-prog-panel [aria-disabled="true"],
 .generic-xp-panel [aria-disabled="true"] {
   opacity: 0.5;
@@ -2787,6 +2805,7 @@ select:focus-visible,
 
 @media (max-width: 767px) {
   .dnd5e-prog-panel input,
+  .dnd5e-prog-panel select,
   .generic-xp-panel input {
     font-size: 16px;
   }
@@ -2794,12 +2813,22 @@ select:focus-visible,
 
 [data-theme="eink"] .dnd5e-prog-panel,
 [data-theme="eink"] .dnd5e-prog-panel *,
+[data-theme="eink"] .dnd5e-grants-box,
+[data-theme="eink"] .dnd5e-grants-box *,
 [data-theme="eink"] .generic-xp-panel,
 [data-theme="eink"] .generic-xp-panel * {
   box-shadow: none !important;
   background-image: none !important;
   transition: none !important;
   animation: none !important;
+}
+
+[data-theme="eink"] .dnd5e-grants-asi,
+[data-theme="eink"] .dnd5e-grants-select,
+[data-theme="eink"] .dnd5e-grants-feedback {
+  background-color: var(--bg-card) !important;
+  color: var(--ink-primary) !important;
+  border-color: var(--ink-primary) !important;
 }
 
 [data-theme="eink"] .dnd5e-prog-panel .tabular-nums,
@@ -2820,7 +2849,10 @@ select:focus-visible,
 @media (forced-colors: active) {
   .dnd5e-prog-bar,
   .dnd5e-asi-badge,
-  .dnd5e-prog-mode-btn {
+  .dnd5e-prog-mode-btn,
+  .dnd5e-grants-asi,
+  .dnd5e-grants-select,
+  .dnd5e-grants-feedback {
     border: 1px solid CanvasText !important;
   }
 
