@@ -200,6 +200,12 @@ describe('Strict i18n dictionary parity & fallback', () => {
     expect(translate('es', 'catalogPicker.addCustom')).toBe('+ Elemento Personalizado');
     expect(translate('pt-BR', 'catalogPicker.showMore', { remaining: 12 })).toBe('MOSTRAR MAIS (12 RESTANTES)');
     expect(translate('en', 'catalogPicker.countLabel', { shown: 60, total: 85 })).toBe('60 OF 85 ITEMS');
+    expect(translate('pt-BR', 'dnd5e.grimoire.catalogBtn')).toBe('+ CATÁLOGO SRD');
+    expect(translate('en', 'dnd5e.grimoire.catalogBtn')).toBe('+ SRD CATALOG');
+    expect(translate('es', 'dnd5e.grimoire.castLevelBtn', { level: '3º' })).toBe('LANZAR (3º)');
+    expect(translate('en', 'dnd5e.grimoire.useTraitBtn')).toBe('USE');
+    expect(translate('pt-BR', 'dnd5e.grimoire.concActivatedTag')).toBe('CONCENTRAÇÃO ATIVA');
+    expect(translate('es', 'dnd5e.grimoire.noSlotLabel', { level: 2 })).toBe('SIN ESPACIO (2º)');
   });
 
   it('provides Cyberpunk combat, weapons, cyberware, and presetI18n translations across pt-BR, en, and es', () => {

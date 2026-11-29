@@ -14,14 +14,17 @@ import {
 import {
   AppMode,
   ComputedFieldInfo,
+  Dnd5eSpellSlotEntry,
   getV20HealthBreakdown,
   getV5HealthBreakdown,
+  RepeatableRow,
   resolveRollPreview,
   SheetCard,
   SheetField,
   SystemId,
   V5WillpowerState,
 } from '../core/sheetModel';
+import type { SystemAdapter } from '../core/systems/types';
 import {
   computeRemainingDamageAfterSoak,
   getV5BloodPotencyStats,
@@ -43,6 +46,7 @@ import {
 } from '../core/wodClansDisciplinesCatalog';
 import { resolveWodDotRatingConfig } from '../utils/dotRating';
 import { AnimatedCounter } from './AnimatedCounter';
+import { Dnd5eGrimoireRowTrigger, Dnd5eGrimoireTrigger } from './dnd5e/Dnd5eGrimoireTrigger';
 import { DotRating } from './DotRating';
 
 const V5_POWER_LEVEL_BY_ID = new Map<string, number>();
@@ -565,6 +569,10 @@ interface FieldPrimitiveProps {
   onRemoveRow: (fieldId: string, rowId: string) => void;
   onUpdateSchema: (fieldId: string, patch: Partial<SheetField>) => void;
   onRemoveField: (fieldId: string) => void;
+  adapter?: SystemAdapter;
+  dnd5eSlots?: readonly Dnd5eSpellSlotEntry[];
+  onCastDnd5eGrimoireItem?: (row: RepeatableRow) => void;
+  onAddDnd5eGrimoireRow?: (fieldId: string, row: RepeatableRow) => void;
 }
 
 const DEFAULT_CARDS_T = getTranslations('pt-BR').cards;
@@ -614,6 +622,10 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
   onRemoveRow,
   onUpdateSchema,
   onRemoveField,
+  adapter,
+  dnd5eSlots,
+  onCastDnd5eGrimoireItem,
+  onAddDnd5eGrimoireRow,
 }) => {
   const [v5RawSupDamage, setV5RawSupDamage] = useState(2);
   const inputId = `field_${field.id}`;
@@ -2144,6 +2156,15 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
             cost.costType === 'blood_point' &&
             cost.costAmount > 0),
       );
+      const isDnd5eGrimoireField =
+        adapter?.id === 'dnd5e' &&
+        field.col2Type !== 'number' &&
+        (card?.id === 'card_grimorio' ||
+          field.id === 'f_lista_magias' ||
+          field.key.trim().toLowerCase() === 'spells');
+      const hasDnd5eGrimoireTrigger =
+        mode === 'jogo' && isDnd5eGrimoireField && Boolean(onCastDnd5eGrimoireItem);
+      const hasActionCol = hasAnyPowerTrigger || hasDnd5eGrimoireTrigger;
       const currentBlood = bloodPool?.current ?? 0;
 
       return (
@@ -2169,13 +2190,21 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                   <th scope="col" className="text-right py-2 px-2.5 font-bold w-28">
                     {col2Title}
                   </th>
-                  {hasAnyPowerTrigger && (
+                  {hasActionCol && (
                     <th
                       scope="col"
-                      aria-label={t.t('cards.powers.actionColAria')}
+                      aria-label={
+                        hasDnd5eGrimoireTrigger
+                          ? t.t('dnd5e.grimoire.actionColAria')
+                          : t.t('cards.powers.actionColAria')
+                      }
                       className="w-24 text-right py-2 px-2 font-bold no-print print:hidden"
                     >
-                      <span className="sr-only">{t.t('cards.powers.actionColAria')}</span>
+                      <span className="sr-only">
+                        {hasDnd5eGrimoireTrigger
+                          ? t.t('dnd5e.grimoire.actionColAria')
+                          : t.t('cards.powers.actionColAria')}
+                      </span>
                     </th>
                   )}
                   <th
@@ -2189,7 +2218,7 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                 {rows.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={hasAnyPowerTrigger ? 4 : 3}
+                      colSpan={hasActionCol ? 4 : 3}
                       className="py-4 px-3 text-center text-[11px] text-[var(--ink-muted)]"
                     >
                       {t.emptyTable}
@@ -2246,9 +2275,17 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                             className="mobile-touch-input w-full bg-transparent px-1.5 py-1 text-xs font-bold text-right text-[var(--ink-primary)] focus:outline-none focus:bg-[var(--bg-card-alt)] rounded-[var(--radius-pill)]"
                           />
                         </td>
-                        {hasAnyPowerTrigger && (
+                        {hasActionCol && (
                           <td className="p-1.5 text-right no-print print:hidden">
-                            {isV5Rouse && costInfo ? (
+                            {hasDnd5eGrimoireTrigger && onCastDnd5eGrimoireItem ? (
+                              <Dnd5eGrimoireRowTrigger
+                                row={row}
+                                lang={lang}
+                                slots={dnd5eSlots}
+                                t={t}
+                                onCast={onCastDnd5eGrimoireItem}
+                              />
+                            ) : isV5Rouse && costInfo ? (
                               <button
                                 type="button"
                                 data-testid={`power-rouse-btn-${row.id}`}
@@ -2313,14 +2350,27 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
             </table>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onAddRow(field.id)}
-            className="no-print print:hidden font-mono-tech min-h-[36px] self-start inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase border-[1.5px] border-dashed border-[var(--border-ink)] rounded-[var(--radius-control)] hover:bg-[var(--accent-wine)] hover:text-[var(--ink-inverse)] transition-colors cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t.addRow}</span>
-          </button>
+          <div className="no-print print:hidden flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onAddRow(field.id)}
+              className="font-mono-tech min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase border-[1.5px] border-dashed border-[var(--border-ink)] rounded-[var(--radius-control)] hover:bg-[var(--accent-wine)] hover:text-[var(--ink-inverse)] transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.addRow}</span>
+            </button>
+            {isDnd5eGrimoireField && adapter?.loadCatalog && onAddDnd5eGrimoireRow && (
+              <Dnd5eGrimoireTrigger
+                fieldId={field.id}
+                rows={rows}
+                lang={lang}
+                loadCatalog={adapter.loadCatalog}
+                t={t}
+                onAddCatalogRow={onAddDnd5eGrimoireRow}
+                onAddManualRow={onAddRow}
+              />
+            )}
+          </div>
         </div>
       );
     }

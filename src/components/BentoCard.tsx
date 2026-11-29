@@ -18,6 +18,7 @@ import {
   HavenEntry,
   MeritFlawEntry,
   reorderFieldInCard,
+  type RepeatableRow,
   RulePreset,
   SheetCard,
   SheetEvaluation,
@@ -294,6 +295,8 @@ interface BentoCardProps {
   onRemoveHaven?: (id: string) => void;
   dnd5eContext?: Dnd5eCardContext;
   cyberpunkContext?: CyberpunkCardContext;
+  onCastDnd5eGrimoireItem?: (row: RepeatableRow) => void;
+  onAddDnd5eGrimoireRow?: (fieldId: string, row: RepeatableRow) => void;
   /** Active system adapter; resolved from `systemId`/`rulePreset` when omitted. */
   adapter?: SystemAdapter;
 }
@@ -396,6 +399,8 @@ export const BentoCard: React.FC<BentoCardProps> = ({
   onRemoveHaven,
   dnd5eContext,
   cyberpunkContext,
+  onCastDnd5eGrimoireItem,
+  onAddDnd5eGrimoireRow,
   adapter: adapterProp,
 }) => {
   const [newFieldLabel, setNewFieldLabel] = useState('');
@@ -1054,6 +1059,10 @@ export const BentoCard: React.FC<BentoCardProps> = ({
             if (editingFieldId === fid) setEditingFieldId(null);
             onRemoveField(card.id, fid);
           }}
+          adapter={adapter}
+          dnd5eSlots={dnd5eContext?.state.spellcasting.slots}
+          onCastDnd5eGrimoireItem={onCastDnd5eGrimoireItem}
+          onAddDnd5eGrimoireRow={onAddDnd5eGrimoireRow}
         />
 
         {showV20BloodAfterWillpower && bloodPool && (

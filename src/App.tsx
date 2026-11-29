@@ -1466,7 +1466,14 @@ function HydratedAppWorkspace({
     });
   };
 
-  const { dnd5eContext, rollD20: handleDnd5eD20Roll, rollMode: dnd5eRollMode, setRollMode: setDnd5eRollMode } = useDnd5eHandlers({
+  const {
+    dnd5eContext,
+    rollD20: handleDnd5eD20Roll,
+    rollMode: dnd5eRollMode,
+    setRollMode: setDnd5eRollMode,
+    handleAddDnd5eGrimoireRow,
+    handleCastDnd5eGrimoireItem,
+  } = useDnd5eHandlers({
     enabled: systemAdapter.capabilities.supportsD20Advantage,
     sheet,
     setSheet,
@@ -2225,6 +2232,8 @@ function HydratedAppWorkspace({
       }
       dnd5eContext={dnd5eContext}
       cyberpunkContext={cyberpunkContext}
+      onCastDnd5eGrimoireItem={handleCastDnd5eGrimoireItem}
+      onAddDnd5eGrimoireRow={handleAddDnd5eGrimoireRow}
       onAdjustResource={(fid, delta) =>
         setSheet((prev) => adjustResourceValue(prev, fid, delta))
       }
