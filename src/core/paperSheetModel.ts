@@ -1,3 +1,8 @@
+import {
+  getCyberpunkWoundState,
+  normalizeCyberpunkState,
+  recomputeCyberpunkHumanity,
+} from './cyberpunkRules.ts';
 import { getV5BloodPotencyStats } from './formula.ts';
 import {
   type Dnd5eAbilityKey,
@@ -57,7 +62,7 @@ import {
 } from './wodSkillsCatalog.ts';
 import { getAvailableXp, normalizeXpState } from './xpSystem.ts';
 
-export type PaperSheetLayout = 'wod-v5' | 'wod-v20' | 'dnd5e' | 'generic';
+export type PaperSheetLayout = 'wod-v5' | 'wod-v20' | 'dnd5e' | 'cyberpunk' | 'generic';
 
 export interface PaperIdentityCell {
   key: string;
@@ -353,6 +358,84 @@ export interface PaperDnd5eModel {
   } | null;
 }
 
+export interface PaperCyberpunkStatItem {
+  id: string;
+  key: string;
+  label: string;
+  value: string;
+  kind: PaperFieldItem['kind'];
+  formula?: string;
+}
+
+export interface PaperCyberpunkArmorSlot {
+  location: 'head' | 'body';
+  label: string;
+  sp: number;
+  maxSp: number;
+  summary: string;
+}
+
+export interface PaperCyberpunkWeaponItem {
+  id: string;
+  name: string;
+  damageFormula: string;
+  rof: number;
+  ammoCurrent: number;
+  ammoMax: number;
+  ammoSummary: string;
+  notes?: string;
+}
+
+export interface PaperCyberpunkCyberwareItem {
+  id: string;
+  name: string;
+  slot: string;
+  humanityLoss: number;
+  notes?: string;
+}
+
+export interface PaperCyberpunkCriticalInjuryItem {
+  id: string;
+  name: string;
+  effect: string;
+  treated: boolean;
+  statusLabel: string;
+}
+
+export interface PaperCyberpunkModel {
+  page1: {
+    headerTag: '// NET//RUNNER_DOSSIER';
+    identityBanner: {
+      characterName: string;
+      role: string;
+      handle: string;
+      hp: { current: number; max: number; summary: string };
+      woundState: { status: 'healthy' | 'serious' | 'mortal'; penalty: 0 | 2 | 4; label: string };
+      humanity: {
+        current: number;
+        max: number;
+        baseEmp: number;
+        effectiveEmp: number;
+        totalLoss: number;
+        cyberpsychosisRisk: boolean;
+        summary: string;
+      };
+    };
+    stats: PaperCyberpunkStatItem[];
+    armor: { head: PaperCyberpunkArmorSlot; body: PaperCyberpunkArmorSlot };
+    weapons: PaperCyberpunkWeaponItem[];
+    skillColumns: Array<{ id: string; items: PaperFieldItem[] }>;
+  };
+  page2: {
+    cyberware: PaperCyberpunkCyberwareItem[];
+    criticalInjuries: PaperCyberpunkCriticalInjuryItem[];
+    equipment: PaperFieldItem[];
+    notes: Array<{ id: string; label: string; value: string }>;
+    xpSummary: PaperXpSummary;
+    extraCards: PaperExtraCard[];
+  };
+}
+
 export interface PaperGenericPage {
   pageNumber: number;
   tabLabel: string;
@@ -442,6 +525,7 @@ export interface PaperSheetModel {
   wodV5?: PaperWodV5Model;
   wodV20?: PaperWodV20Model;
   dnd5e?: PaperDnd5eModel;
+  cyberpunk?: PaperCyberpunkModel;
   generic?: { pages: PaperGenericPage[] };
 }
 
@@ -665,6 +749,11 @@ const EDITORIAL_HEADERS: Record<
     en: { title: 'DUNGEONS & DRAGONS · 5E', subtitle: 'CHARACTER SHEET' },
     es: { title: 'DUNGEONS & DRAGONS · 5E', subtitle: 'HOJA DE PERSONAJE' },
   },
+  cyberpunk: {
+    'pt-BR': { title: 'NET//RUNNER · D10', subtitle: '// NET//RUNNER_DOSSIER' },
+    en: { title: 'NET//RUNNER · D10', subtitle: '// NET//RUNNER_DOSSIER' },
+    es: { title: 'NET//RUNNER · D10', subtitle: '// NET//RUNNER_DOSSIER' },
+  },
 };
 
 const V20_HEALTH_LEVELS: ReadonlyArray<{ penalty: string; labels: Record<AppLanguage, string> }> = [
@@ -775,11 +864,19 @@ export function detectPaperSheetLayout(sheet: CharacterSheetState): PaperSheetLa
     return rulePreset === 'vampire-v5' ? 'wod-v5' : 'wod-v20';
   }
   if (systemId === 'dnd5e') return 'dnd5e';
+  if (systemId === 'cyberpunk') return 'cyberpunk';
   return 'generic';
 }
 
 function normKey(raw?: string): string {
   return (raw ?? '').trim().toLowerCase();
+}
+
+function safeFieldString(val: unknown): string {
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (typeof val === 'boolean') return String(val);
+  return '';
 }
 
 function clampInt(raw: unknown, min: number, max: number, fallback = 0): number {
@@ -947,7 +1044,7 @@ function buildPaperFieldItem(
     };
   }
 
-  const rawStr = String(field.value ?? '');
+  const rawStr = safeFieldString(field.value);
   const looksLikeUrl = /^(?:https?:\/\/|data:|javascript:|vbscript:)/i.test(rawStr.trim());
   return {
     id: field.id,
@@ -2105,6 +2202,190 @@ function buildDnd5eModel(
   };
 }
 
+function buildCyberpunkModel(
+  sheet: CharacterSheetState,
+  evaluation: SheetEvaluation,
+  consumedCardIds: Set<string>,
+  consumedFieldIds: Set<string>,
+  lang: AppLanguage,
+): PaperCyberpunkModel {
+  const t = getTranslations(lang).t;
+  const idCard = sheet.cards.find((c) => c.id === 'card_identidade');
+  const readIdField = (keys: string[]): string => {
+    const match = idCard ? findField([idCard], keys) : findField(sheet.cards, keys);
+    if (!match) return '';
+    consumedFieldIds.add(match.field.id);
+    if (match.field.kind === 'calculated') {
+      return evaluation.computedByFieldId[match.field.id]?.formatted ?? '';
+    }
+    return safeFieldString(match.field.value).trim();
+  };
+
+  const characterName = resolvePaperCharacterName(sheet);
+  readIdField(['character_name', 'nome_personagem', 'f_nome']);
+  const role = readIdField(['role', 'arquetipo', 'classe', 'class_race']);
+  const explicitHandle = readIdField(['handle', 'codinome', 'alias', 'nick']);
+  const rawSheetHandle = typeof sheet.characterName === 'string' ? (sheet.characterName.split('·')[0] ?? '').trim() : '';
+  const handle = explicitHandle || (!isPlaceholderName(rawSheetHandle) ? rawSheetHandle : characterName);
+
+  const hpMatch = findField(sheet.cards, ['pv', 'hp', 'f_pv', 'f_hp'], 'card_combate');
+  if (hpMatch) consumedFieldIds.add(hpMatch.field.id);
+  const maxHp = Math.max(1, clampInt(hpMatch?.field.max, 1, 9999, 40));
+  const currentHp = clampInt(hpMatch?.field.value, 0, maxHp, maxHp);
+  const wound = getCyberpunkWoundState(currentHp, maxHp);
+  const woundStatus: 'healthy' | 'serious' | 'mortal' = wound.isMortallyWounded
+    ? 'mortal'
+    : wound.isSeriouslyWounded
+      ? 'serious'
+      : 'healthy';
+  const woundLabel = t(
+    wound.isMortallyWounded
+      ? 'cyberpunk.combat.woundMortal'
+      : wound.isSeriouslyWounded
+        ? 'cyberpunk.combat.woundSerious'
+        : 'cyberpunk.combat.woundHealthy',
+  );
+
+  const cpState = normalizeCyberpunkState(sheet.cyberpunkState);
+  const hum = recomputeCyberpunkHumanity(cpState.humanity, cpState.cyberware);
+
+  const statsCard = sheet.cards.find((c) => c.id === 'card_atributos');
+  const stats: PaperCyberpunkStatItem[] = [];
+  if (statsCard) {
+    for (const f of statsCard.fields) {
+      if (f.kind !== 'number' && f.kind !== 'calculated') continue;
+      consumedFieldIds.add(f.id);
+      const item = buildPaperFieldItem(f, evaluation, lang);
+      stats.push({
+        id: f.id,
+        key: normKey(f.key),
+        label: item.label,
+        value: item.value,
+        kind: item.kind,
+        ...(item.formula ? { formula: item.formula } : {}),
+      });
+    }
+  }
+
+  const skillFields: SheetField[] = [];
+  const skillsCard = sheet.cards.find((c) => c.id === 'card_skills');
+  if (skillsCard) {
+    consumedCardIds.add(skillsCard.id);
+    for (const f of skillsCard.fields) {
+      consumedFieldIds.add(f.id);
+      skillFields.push(f);
+    }
+  }
+  for (const cardId of ['card_atributos', 'card_combate']) {
+    const card = sheet.cards.find((c) => c.id === cardId);
+    if (!card) continue;
+    for (const f of card.fields) {
+      if (consumedFieldIds.has(f.id) || f.kind !== 'roll') continue;
+      consumedFieldIds.add(f.id);
+      skillFields.push(f);
+    }
+  }
+  const skillItems = skillFields.map((f) => buildPaperFieldItem(f, evaluation, lang));
+  const splitAt = Math.ceil(skillItems.length / 2);
+  const skillColumns = [
+    { id: 'col_1', items: skillItems.slice(0, splitAt) },
+    { id: 'col_2', items: skillItems.slice(splitAt) },
+  ];
+
+  const invCard = sheet.cards.find((c) => c.id === 'card_inventario');
+  const equipment: PaperFieldItem[] = [];
+  if (invCard) {
+    for (const f of invCard.fields) {
+      if (consumedFieldIds.has(f.id)) continue;
+      consumedFieldIds.add(f.id);
+      equipment.push(buildPaperFieldItem(f, evaluation, lang));
+    }
+  }
+
+  const notesCard = sheet.cards.find((c) => c.id === 'card_notas');
+  const notes: Array<{ id: string; label: string; value: string }> = [];
+  if (notesCard) {
+    for (const f of notesCard.fields) {
+      if (consumedFieldIds.has(f.id) || (f.kind !== 'text' && f.kind !== 'number')) continue;
+      consumedFieldIds.add(f.id);
+      notes.push({ id: f.id, label: localizeFieldLabel(f, lang), value: safeFieldString(f.value).trim() });
+    }
+  }
+
+  const xpSummary = buildXpSummary(sheet);
+  const extraCards = collectExtraCards(sheet, evaluation, consumedCardIds, consumedFieldIds, lang, true);
+
+  return {
+    page1: {
+      headerTag: '// NET//RUNNER_DOSSIER',
+      identityBanner: {
+        characterName,
+        role,
+        handle,
+        hp: { current: currentHp, max: maxHp, summary: `${currentHp}/${maxHp}` },
+        woundState: { status: woundStatus, penalty: wound.woundPenalty, label: woundLabel },
+        humanity: {
+          current: hum.humanity.current,
+          max: hum.humanity.max,
+          baseEmp: hum.humanity.baseEmp,
+          effectiveEmp: hum.effectiveEmp,
+          totalLoss: hum.totalHumanityLoss,
+          cyberpsychosisRisk: hum.cyberpsychosisRisk,
+          summary: `${hum.humanity.current}/${hum.humanity.max}`,
+        },
+      },
+      stats,
+      armor: {
+        head: {
+          location: 'head',
+          label: t('cyberpunk.combat.armorHead'),
+          sp: cpState.armor.head.sp,
+          maxSp: cpState.armor.head.maxSp,
+          summary: `${cpState.armor.head.sp}/${cpState.armor.head.maxSp}`,
+        },
+        body: {
+          location: 'body',
+          label: t('cyberpunk.combat.armorBody'),
+          sp: cpState.armor.body.sp,
+          maxSp: cpState.armor.body.maxSp,
+          summary: `${cpState.armor.body.sp}/${cpState.armor.body.maxSp}`,
+        },
+      },
+      weapons: cpState.weapons.map((w) => ({
+        id: w.id,
+        name: w.name,
+        damageFormula: w.damageFormula,
+        rof: w.rof,
+        ammoCurrent: w.ammoCurrent,
+        ammoMax: w.ammoMax,
+        ammoSummary: `${w.ammoCurrent}/${w.ammoMax}`,
+        ...(w.notes ? { notes: w.notes } : {}),
+      })),
+      skillColumns,
+    },
+    page2: {
+      cyberware: cpState.cyberware.map((c) => ({
+        id: c.id,
+        name: c.name,
+        slot: c.slot,
+        humanityLoss: c.humanityLoss,
+        ...(c.notes ? { notes: c.notes } : {}),
+      })),
+      criticalInjuries: cpState.criticalInjuries.map((inj) => ({
+        id: inj.id,
+        name: inj.name,
+        effect: inj.effect,
+        treated: inj.treated,
+        statusLabel: t(inj.treated ? 'cyberpunk.combat.critInjuryTreated' : 'cyberpunk.combat.critInjuryActive'),
+      })),
+      equipment,
+      notes,
+      xpSummary,
+      extraCards,
+    },
+  };
+}
+
 function buildGenericModel(
   sheet: CharacterSheetState,
   systemId: SystemId,
@@ -2224,6 +2505,27 @@ export function buildPaperSheetModel(
       labels,
       rollLogs,
       dnd5e,
+    };
+  }
+
+  if (layout === 'cyberpunk') {
+    const cyberpunk = buildCyberpunkModel(sheet, evaluation, consumedCardIds, consumedFieldIds, lang);
+    // shortcut: temporary generic fallback keeps pureHtmlExporter rendering pages 1-2 until renderCyberpunkPagesHtml lands
+    const generic = buildGenericModel(sheet, systemId, evaluation, lang);
+    return {
+      layout,
+      systemId,
+      systemName,
+      systemCode,
+      sheetTitle: editorialHeader.title,
+      sheetSubtitle: editorialHeader.subtitle,
+      characterName,
+      lang,
+      pageCount: 2,
+      labels,
+      rollLogs,
+      cyberpunk,
+      generic,
     };
   }
 

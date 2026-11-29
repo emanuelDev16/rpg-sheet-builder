@@ -16,14 +16,13 @@ import {
   createGenericD20Preset,
   createWorldOfDarknessSheet,
   createWorldOfDarknessV5Sheet,
-  type SheetCard,
 } from './sheetModel.ts';
 
-test('detectPaperSheetLayout classifies wod-v5, wod-v20, dnd5e, and generic correctly', () => {
+test('detectPaperSheetLayout classifies wod-v5, wod-v20, dnd5e, cyberpunk, and generic correctly', () => {
   assert.equal(detectPaperSheetLayout(createWorldOfDarknessV5Sheet()), 'wod-v5');
   assert.equal(detectPaperSheetLayout(createWorldOfDarknessSheet()), 'wod-v20');
   assert.equal(detectPaperSheetLayout(createDnd5ePreset()), 'dnd5e');
-  assert.equal(detectPaperSheetLayout(createCyberpunkPreset()), 'generic');
+  assert.equal(detectPaperSheetLayout(createCyberpunkPreset()), 'cyberpunk');
   assert.equal(detectPaperSheetLayout(createGenericD20Preset()), 'generic');
   assert.equal(detectPaperSheetLayout(createBlankSheet()), 'generic');
 });
@@ -199,24 +198,181 @@ test('buildPaperSheetModel builds 3-page D&D 5e with spellcasting and 2-page wit
   assert.equal(twoPageModel.dnd5e?.page3, null);
 });
 
-test('buildPaperSheetModel builds generic multi-page layout for Cyberpunk, Default, and Blank across locales', () => {
-  const cyber = createCyberpunkPreset();
-  const customCard: SheetCard = {
-    id: 'card_xp_custom',
-    tab: 'xp',
-    code: '//CYBERWARE',
-    title: 'Implantes Neurais',
-    colSpan: 2,
-    fields: [{ id: 'f_deck', key: 'deck', label: 'Cyberdeck', kind: 'text', value: 'Raven Microcyb' }],
+test('buildPaperSheetModel builds 2-page Cyberpunk NET//RUNNER dossier across pt-BR, en, and es with zero data loss', () => {
+  const baseCyber = createCyberpunkPreset();
+  const customCyber = {
+    ...baseCyber,
+    characterName: 'ZERO_K · NETRUNNER',
+    cards: [
+      ...baseCyber.cards.map((card) => {
+        if (card.id === 'card_identidade') {
+          return {
+            ...card,
+            fields: [
+              ...card.fields,
+              { id: 'f_handle', key: 'handle', label: 'Handle', kind: 'text' as const, value: 'ZERO_K' },
+              { id: 'f_fixer', key: 'fixer', label: 'Fixer', kind: 'text' as const, value: 'Dakota Smith' },
+            ],
+          };
+        }
+        if (card.id === 'card_combate') {
+          return {
+            ...card,
+            fields: card.fields.map((f) => (f.key === 'pv' ? { ...f, value: 5, max: 12 } : f)),
+          };
+        }
+        return card;
+      }),
+      {
+        id: 'card_skills',
+        tab: 'geral' as const,
+        code: '//PERÍCIAS',
+        title: 'PERÍCIAS NET//RUNNER',
+        colSpan: 1 as const,
+        fields: [
+          { id: 'f_sk_handgun', key: 'handgun', label: 'Armas Curtas', kind: 'number' as const, value: 6 },
+          { id: 'f_sk_stealth', key: 'stealth', label: 'Furtividade', kind: 'number' as const, value: 4 },
+          { id: 'f_sk_tech', key: 'cybertech', label: 'Cibertecnologia', kind: 'number' as const, value: 5 },
+        ],
+      },
+      {
+        id: 'card_xp_custom',
+        tab: 'xp' as const,
+        code: '//DECK',
+        title: 'Hardware Extra',
+        colSpan: 2 as const,
+        fields: [{ id: 'f_deck', key: 'deck', label: 'Cyberdeck', kind: 'text' as const, value: 'Raven Microcyb' }],
+      },
+    ],
+    cyberpunkState: {
+      armor: { head: { sp: 7, maxSp: 11 }, body: { sp: 9, maxSp: 11 } },
+      humanity: { current: 24, max: 60, baseEmp: 6 },
+      cyberware: [
+        { id: 'cw_1', name: 'Interface Neural', slot: 'neural', humanityLoss: 14, notes: 'Link direto' },
+        { id: 'cw_2', name: 'Kiroshi Ótico', slot: 'optic', humanityLoss: 22 },
+      ],
+      weapons: [
+        {
+          id: 'wpn_1',
+          name: 'Pistola Pesada Tática',
+          skillKey: 'handgun',
+          damageFormula: '3d6',
+          rof: 2,
+          ammoCurrent: 5,
+          ammoMax: 8,
+          notes: 'Smartlink',
+        },
+        {
+          id: 'wpn_2',
+          name: 'Submetralhadora Militech',
+          skillKey: 'shoulder_arms',
+          damageFormula: '2d6',
+          rof: 1,
+          ammoCurrent: 12,
+          ammoMax: 30,
+        },
+      ],
+      criticalInjuries: [
+        { id: 'inj_1', name: 'Braço Quebrado', effect: '-2 em ações', treated: false },
+        { id: 'inj_2', name: 'Costela Trincada', effect: '-1 em movimento', treated: true },
+      ],
+    },
   };
-  const cyberWithCustom = { ...cyber, cards: [...cyber.cards, customCard] };
 
-  const ptModel = buildPaperSheetModel(cyberWithCustom, 'pt-BR');
-  assert.equal(ptModel.layout, 'generic');
+  const ptModel = buildPaperSheetModel(customCyber, 'pt-BR');
+  assert.equal(ptModel.layout, 'cyberpunk');
   assert.equal(ptModel.pageCount, 2);
-  assert.ok(ptModel.generic);
-  assert.ok(ptModel.generic.pages[1].cards.some((c) => c.id === 'card_xp_custom'));
+  assert.equal(ptModel.sheetSubtitle, '// NET//RUNNER_DOSSIER');
+  assert.equal(ptModel.wodV5, undefined);
+  assert.equal(ptModel.wodV20, undefined);
+  assert.equal(ptModel.dnd5e, undefined);
+  assert.ok(ptModel.cyberpunk);
 
+  const { page1, page2 } = ptModel.cyberpunk;
+  assert.equal(page1.headerTag, '// NET//RUNNER_DOSSIER');
+  assert.equal(page1.identityBanner.characterName, 'Kaelen Vance');
+  assert.equal(page1.identityBanner.role, 'Vanguarda Tática');
+  assert.equal(page1.identityBanner.handle, 'ZERO_K');
+  assert.equal(page1.identityBanner.hp.summary, '5/12');
+  assert.equal(page1.identityBanner.woundState.status, 'serious');
+  assert.equal(page1.identityBanner.woundState.penalty, 2);
+  assert.equal(page1.identityBanner.woundState.label, 'GRAVEMENTE FERIDO (-2)');
+  assert.equal(page1.identityBanner.humanity.effectiveEmp, 2);
+  assert.equal(page1.identityBanner.humanity.cyberpsychosisRisk, true);
+  assert.equal(page1.identityBanner.humanity.totalLoss, 36);
+  assert.ok(page1.stats.some((s) => s.key === 'forca' && s.value === '8'));
+  assert.equal(page1.armor.head.label, 'SP CABEÇA');
+  assert.equal(page1.armor.head.summary, '7/11');
+  assert.equal(page1.armor.body.label, 'SP CORPO');
+  assert.equal(page1.armor.body.summary, '9/11');
+  assert.equal(page1.weapons.length, 2);
+  assert.equal(page1.weapons[0].rof, 2);
+  assert.equal(page1.weapons[0].ammoSummary, '5/8');
+  assert.equal(page1.skillColumns.length, 2);
+  assert.ok(page1.skillColumns.flatMap((c) => c.items).some((i) => i.key === 'handgun' && i.value === '6'));
+
+  assert.equal(page2.cyberware.length, 2);
+  assert.equal(page2.cyberware[0].slot, 'neural');
+  assert.equal(page2.cyberware[0].humanityLoss, 14);
+  assert.equal(page2.cyberware[0].notes, 'Link direto');
+  assert.equal(page2.criticalInjuries.length, 2);
+  assert.equal(page2.criticalInjuries[0].statusLabel, 'ATIVO');
+  assert.equal(page2.criticalInjuries[1].statusLabel, 'TRATADO');
+  assert.ok(page2.equipment.some((f) => f.key === 'mochila'));
+  assert.ok(page2.notes.some((n) => n.value.includes('Setor 04')));
+  assert.ok(page2.extraCards.some((c) => c.id === 'card_xp_custom'));
+  assert.ok(page2.extraCards.some((c) => c.fields.some((f) => f.id === 'f_fixer' && f.value === 'Dakota Smith')));
+
+  const mortalCyber = {
+    ...customCyber,
+    cards: customCyber.cards.map((card) =>
+      card.id === 'card_combate'
+        ? { ...card, fields: card.fields.map((f) => (f.key === 'pv' ? { ...f, value: 0, max: 12 } : f)) }
+        : card,
+    ),
+  };
+  const enModel = buildPaperSheetModel(mortalCyber, 'en');
+  assert.equal(enModel.cyberpunk?.page1.identityBanner.woundState.status, 'mortal');
+  assert.equal(enModel.cyberpunk?.page1.identityBanner.woundState.penalty, 4);
+  assert.equal(enModel.cyberpunk?.page1.identityBanner.woundState.label, 'MORTALLY WOUNDED (-4)');
+  assert.equal(enModel.cyberpunk?.page1.armor.head.label, 'HEAD SP');
+  assert.equal(enModel.cyberpunk?.page2.criticalInjuries[0].statusLabel, 'ACTIVE');
+  assert.equal(enModel.cyberpunk?.page2.criticalInjuries[1].statusLabel, 'TREATED');
+
+  const esModel = buildPaperSheetModel(customCyber, 'es');
+  assert.equal(esModel.cyberpunk?.page1.identityBanner.woundState.label, 'GRAVEMENTE HERIDO (-2)');
+  assert.equal(esModel.cyberpunk?.page1.armor.body.label, 'SP CUERPO');
+  assert.equal(esModel.cyberpunk?.page2.criticalInjuries[0].statusLabel, 'ACTIVA');
+  assert.equal(esModel.cyberpunk?.page2.criticalInjuries[1].statusLabel, 'TRATADA');
+
+  // Regression: placeholder root name must not leak into handle, and hostile objects must not throw
+  const hostileFieldVal = { toString: 1 } as unknown as string;
+  const hardenedCyber = {
+    ...baseCyber,
+    characterName: 'NOVO PERSONAGEM',
+    cards: baseCyber.cards.map((card) => {
+      if (card.id === 'card_identidade') {
+        return {
+          ...card,
+          fields: card.fields.map((f) => (f.key === 'arquetipo' ? { ...f, value: hostileFieldVal } : f)),
+        };
+      }
+      if (card.id === 'card_notas') {
+        return {
+          ...card,
+          fields: card.fields.map((f) => ({ ...f, value: hostileFieldVal })),
+        };
+      }
+      return card;
+    }),
+  };
+  const hardenedModel = buildPaperSheetModel(hardenedCyber, 'pt-BR');
+  assert.equal(hardenedModel.cyberpunk?.page1.identityBanner.handle, 'Kaelen Vance');
+  assert.equal(hardenedModel.cyberpunk?.page1.identityBanner.role, '');
+  assert.equal(hardenedModel.cyberpunk?.page2.notes[0]?.value, '');
+});
+
+test('buildPaperSheetModel builds generic multi-page layout for Default and Blank across locales', () => {
   const enDefault = buildPaperSheetModel(createGenericD20Preset(), 'en');
   assert.equal(enDefault.layout, 'generic');
   assert.equal(enDefault.pageCount, 2);

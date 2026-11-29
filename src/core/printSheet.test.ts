@@ -323,7 +323,7 @@ test('generateSingleFilePureHtml renders multi-page A4 paper sheets across all t
   assert.doesNotMatch(dndMartialHtml, /data-paper-page="3"/);
 
   const cyberHtml = generateSingleFilePureHtml(createCyberpunkPreset(), 'pt-BR');
-  assert.match(cyberHtml, /data-paper-layout="generic"/);
+  assert.match(cyberHtml, /data-paper-layout="cyberpunk"/);
   assert.match(cyberHtml, /data-paper-page="1"/);
   assert.match(cyberHtml, /data-paper-page="2"/);
   assert.doesNotMatch(cyberHtml, /<input\b/i);
