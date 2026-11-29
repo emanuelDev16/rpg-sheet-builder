@@ -5,6 +5,12 @@ import {defineConfig} from 'vite';
 
 function resolveManualChunk(id: string): string | undefined {
   const normalizedId = id.replace(/\\/g, '/');
+  if (
+    normalizedId.includes('/src/core/catalogs/dnd5e/') &&
+    !normalizedId.endsWith('/types.ts')
+  ) {
+    return 'dnd5e-catalog';
+  }
   if (!normalizedId.includes('/node_modules/')) return undefined;
   if (
     normalizedId.includes('/node_modules/react/') ||

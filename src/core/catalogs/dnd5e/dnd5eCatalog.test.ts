@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { matchesCatalogFilters, matchesCatalogQuery, normalizeCatalogText } from '../../systems/catalogTypes.ts';
 import type { SystemCatalogItem } from '../../systems/catalogTypes.ts';
 import {
-  DND5E_SPELL_CLASSES, DND5E_SPELL_RESOLUTIONS, DND5E_SPELL_SCHOOLS,
-  formatDnd5eGrimoireRow, loadDnd5eCatalog, parseDnd5eGrimoireMeta, tupleToDnd5eSpell,
+  DND5E_CLASSES, DND5E_RACES, DND5E_SPELL_CLASSES, DND5E_SPELL_RESOLUTIONS, DND5E_SPELL_SCHOOLS,
+  DND5E_SRD_ATTRIBUTION_I18N, buildDnd5eCatalog, formatDnd5eGrimoireRow, loadDnd5eCatalog,
+  parseDnd5eGrimoireMeta, tupleToDnd5eSpell,
 } from './index.ts';
 import { DND5E_SPELLS_LOW } from './spellsLow.ts';
 import { DND5E_SPELLS_MID } from './spellsMid.ts';
@@ -107,13 +108,22 @@ test('DND5E_SPELLS_LOW, MID, and HIGH cover all SRD 5.1 circles (0-9) without du
 
 test('loadDnd5eCatalog builds SystemCatalog lazily and supports search & filters', async () => {
   const cat = await loadDnd5eCatalog();
+  assert.equal(cat, buildDnd5eCatalog());
   assert.equal(cat.systemId, 'dnd5e');
   assert.ok(cat.attribution?.includes('SRD 5.1'));
-  assert.equal(cat.sections.length, 1);
+  for (const lang of LANGS) {
+    assert.ok(DND5E_SRD_ATTRIBUTION_I18N[lang].includes('SRD 5.1'));
+    assert.ok(DND5E_SRD_ATTRIBUTION_I18N[lang].includes('CC-BY-4.0'));
+  }
+  assert.deepEqual(cat.sections.map((s) => s.id), ['spells', 'class_features', 'traits_feats']);
   const sec = cat.sections[0]!;
-  assert.equal(sec.id, 'spells');
   assert.equal(sec.items.length, 319);
   assert.deepEqual(sec.filterGroups?.[0]?.options.map((o) => o.value), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  assert.deepEqual(sec.filterGroups?.map((g) => g.id), ['level', 'classes', 'concentration', 'school']);
+
+  const concSpells = sec.items.filter((i) => matchesCatalogFilters(i, { concentration: 'true' }));
+  assert.ok(concSpells.some((i) => i.id === 'hold-person'));
+  assert.equal(concSpells.some((i) => i.id === 'fireball'), false);
 
   const warlockCantrips = sec.items.filter((i) => matchesCatalogFilters(i, { level: '0', classes: 'warlock' }));
   assert.ok(warlockCantrips.some((i) => i.id === 'eldritch-blast'));
@@ -191,4 +201,95 @@ test('parseDnd5eGrimoireMeta handles manual/legacy strings, edge formats, and un
   assert.deepEqual(formatDnd5eGrimoireRow(partialItem, 'en'), { col1: 'Test', col2: '2ND' });
   const hostile = { toString() { throw new Error('must not coerce'); } };
   assert.deepEqual(parseDnd5eGrimoireMeta(hostile), { spellLevel: null, isCantrip: false, requiresConcentration: false, resolution: 'none' });
+});
+
+test('class_features section covers all 12 SRD classes, archetypes, options, and filters', () => {
+  const cat = buildDnd5eCatalog();
+  const sec = cat.sections.find((s) => s.id === 'class_features')!;
+  assert.ok(sec);
+  assert.deepEqual(sec.filterGroups?.map((g) => g.id), ['classId', 'level']);
+  assert.equal(sec.filterGroups?.[1]?.options.length, 20);
+
+  const ids = new Set<string>();
+  const classesSeen = new Set<string>();
+  for (const item of sec.items) {
+    assert.match(item.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.equal(ids.has(item.id), false, `duplicate feature id: ${item.id}`);
+    ids.add(item.id);
+    assert.equal(item.sectionId, 'class_features');
+    assert.ok(typeof item.level === 'number' && Number.isInteger(item.level) && item.level >= 1 && item.level <= 20);
+    assert.equal(item.meta?.kind, 'class_feature');
+    assert.equal(item.meta?.level, item.level);
+    assert.ok(typeof item.meta?.classId === 'string' && (DND5E_CLASSES as readonly string[]).includes(item.meta.classId));
+    classesSeen.add(item.meta.classId);
+    for (const lang of LANGS) {
+      assert.ok(item.name[lang].trim().length > 0, `empty name.${lang} on ${item.id}`);
+      assert.ok(item.summary[lang].trim().length > 0, `empty summary.${lang} on ${item.id}`);
+    }
+  }
+  assert.equal(classesSeen.size, 12);
+
+  for (const archId of [
+    'barbarian-frenzy', 'bard-cutting-words', 'cleric-disciple-of-life', 'druid-circle-spells',
+    'fighter-improved-critical', 'monk-open-hand-technique', 'paladin-sacred-weapon', 'ranger-hunters-prey',
+    'rogue-fast-hands', 'sorcerer-dragon-ancestor', 'warlock-dark-ones-blessing', 'wizard-sculpt-spells',
+  ]) {
+    assert.ok(ids.has(archId), `missing SRD archetype feature ${archId}`);
+  }
+  assert.equal(sec.items.filter((i) => i.tags?.includes('fighting-style')).length, 6);
+  assert.equal(sec.items.filter((i) => i.tags?.includes('metamagic')).length, 8);
+  assert.equal(sec.items.filter((i) => i.tags?.includes('invocation')).length, 32);
+
+  const fighterLv1 = sec.items.filter((i) => matchesCatalogFilters(i, { classId: 'fighter', level: '1' }));
+  assert.ok(fighterLv1.some((i) => i.id === 'fighter-second-wind'));
+  assert.ok(fighterLv1.some((i) => i.id === 'fighter-style-archery'));
+  assert.equal(fighterLv1.some((i) => i.id === 'fighter-action-surge'), false);
+
+  const wizardUpTo3 = sec.items.filter((i) => matchesCatalogFilters(i, { classId: 'wizard' }) && (i.level ?? 99) <= 3);
+  assert.ok(wizardUpTo3.some((i) => i.id === 'wizard-sculpt-spells'));
+  assert.equal(wizardUpTo3.some((i) => i.id === 'wizard-overchannel'), false);
+
+  assert.ok(sec.items.some((i) => i.id === 'rogue-sneak-attack' && matchesCatalogQuery(i, normalizeCatalogText('Ataque furtivo'))));
+  assert.ok(sec.items.some((i) => i.id === 'paladin-divine-smite' && matchesCatalogQuery(i, normalizeCatalogText('Castigo divino'))));
+});
+
+test('traits_feats section covers all 9 SRD races, Grappler feat, and filters', () => {
+  const cat = buildDnd5eCatalog();
+  const sec = cat.sections.find((s) => s.id === 'traits_feats')!;
+  assert.ok(sec);
+  assert.deepEqual(sec.filterGroups?.map((g) => g.id), ['kind', 'race']);
+
+  const ids = new Set<string>();
+  const racesSeen = new Set<string>();
+  for (const item of sec.items) {
+    assert.match(item.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.equal(ids.has(item.id), false, `duplicate trait/feat id: ${item.id}`);
+    ids.add(item.id);
+    assert.equal(item.sectionId, 'traits_feats');
+    if (item.meta?.kind === 'racial_trait') {
+      assert.ok(typeof item.meta.race === 'string' && (DND5E_RACES as readonly string[]).includes(item.meta.race));
+      racesSeen.add(item.meta.race);
+    } else {
+      assert.equal(item.meta?.kind, 'feat');
+      assert.equal(item.meta?.race, undefined);
+    }
+    for (const lang of LANGS) {
+      assert.ok(item.name[lang].trim().length > 0, `empty name.${lang} on ${item.id}`);
+      assert.ok(item.summary[lang].trim().length > 0, `empty summary.${lang} on ${item.id}`);
+    }
+  }
+  assert.equal(racesSeen.size, 9);
+
+  const grappler = sec.items.find((i) => i.id === 'feat-grappler')!;
+  assert.ok(grappler);
+  assert.deepEqual(grappler.name, { 'pt-BR': 'Agarrador', en: 'Grappler', es: 'Apresador' });
+  assert.deepEqual(sec.items.filter((i) => matchesCatalogFilters(i, { kind: 'feat' })).map((i) => i.id), ['feat-grappler']);
+
+  const tieflingTraits = sec.items.filter((i) => matchesCatalogFilters(i, { kind: 'racial_trait', race: 'tiefling' }));
+  assert.ok(tieflingTraits.some((i) => i.id === 'tiefling-infernal-legacy'));
+  assert.equal(tieflingTraits.some((i) => i.id === 'feat-grappler'), false);
+
+  const elfOnly = sec.items.filter((i) => matchesCatalogFilters(i, { race: 'elf' }));
+  assert.ok(elfOnly.some((i) => i.id === 'elf-trance'));
+  assert.equal(elfOnly.some((i) => i.id === 'feat-grappler'), false);
 });
