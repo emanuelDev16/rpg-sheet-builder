@@ -49,8 +49,9 @@ export function loadDnd5eCatalog(): Promise<SystemCatalog> {
     cachedCatalogPromise = Promise.all([
       import('./spellsLow.ts'),
       import('./spellsMid.ts'),
-    ]).then(([{ DND5E_SPELLS_LOW }, { DND5E_SPELLS_MID }]) => {
-      const entries = [...DND5E_SPELLS_LOW, ...DND5E_SPELLS_MID].map(tupleToDnd5eSpell);
+      import('./spellsHigh.ts'),
+    ]).then(([{ DND5E_SPELLS_LOW }, { DND5E_SPELLS_MID }, { DND5E_SPELLS_HIGH }]) => {
+      const entries = [...DND5E_SPELLS_LOW, ...DND5E_SPELLS_MID, ...DND5E_SPELLS_HIGH].map(tupleToDnd5eSpell);
       const levels = Array.from(new Set(entries.map((e) => e.level))).sort((a, b) => a - b);
       const filterGroups: SystemCatalogFilterGroup[] = [
         {
