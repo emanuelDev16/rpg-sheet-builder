@@ -324,9 +324,126 @@ test('generateSingleFilePureHtml renders multi-page A4 paper sheets across all t
 
   const cyberHtml = generateSingleFilePureHtml(createCyberpunkPreset(), 'pt-BR');
   assert.match(cyberHtml, /data-paper-layout="cyberpunk"/);
+  assert.match(cyberHtml, /class="paper-page paper-layout--cyberpunk"/);
+  const cyberPresetMain = cyberHtml.match(/<main[\s\S]*?<\/main>/)?.[0] ?? '';
+  assert.doesNotMatch(cyberPresetMain, /paper-layout--generic/);
   assert.match(cyberHtml, /data-paper-page="1"/);
   assert.match(cyberHtml, /data-paper-page="2"/);
   assert.doesNotMatch(cyberHtml, /<input\b/i);
+});
+
+test('generateSingleFilePureHtml renders Cyberpunk NET//RUNNER 2-page A4 dossier with full XSS/CSP protection', () => {
+  const baseCyber = createCyberpunkPreset();
+  const xssImg = '<img src=x onerror=alert(1)>';
+  const xssScript = '</script><script>alert(1)</script>';
+  const cyberSheet = {
+    ...baseCyber,
+    cards: [
+      ...baseCyber.cards.map((card) =>
+        card.id === 'card_identidade'
+          ? {
+              ...card,
+              fields: [
+                ...card.fields,
+                { id: 'f_handle', key: 'handle', label: 'Handle', kind: 'text' as const, value: `ZERO_K ${xssImg}` },
+              ],
+            }
+          : card.id === 'card_notas'
+            ? {
+                ...card,
+                fields: card.fields.map((f) =>
+                  f.kind === 'text' ? { ...f, value: `${f.value} ${xssScript}` } : f,
+                ),
+              }
+            : card,
+      ),
+      {
+        id: 'card_skills',
+        tab: 'geral' as const,
+        code: '//PERÍCIAS',
+        title: 'PERÍCIAS',
+        colSpan: 1 as const,
+        fields: [
+          { id: 'f_sk_handgun', key: 'handgun', label: 'Armas Curtas', kind: 'number' as const, value: 6 },
+          { id: 'f_sk_stealth', key: 'stealth', label: 'Furtividade', kind: 'number' as const, value: 4 },
+        ],
+      },
+      {
+        id: 'card_cp_extra',
+        tab: 'xp' as const,
+        code: '//DECK',
+        title: 'Hardware Extra',
+        colSpan: 2 as const,
+        fields: [{ id: 'f_deck', key: 'deck', label: 'Cyberdeck', kind: 'text' as const, value: 'Raven Microcyb' }],
+      },
+    ],
+    cyberpunkState: {
+      armor: { head: { sp: 7, maxSp: 11 }, body: { sp: 9, maxSp: 11 } },
+      humanity: { current: 24, max: 60, baseEmp: 6 },
+      weapons: [
+        {
+          id: 'wpn_xss',
+          name: `Pistola Pesada ${xssImg}`,
+          skillKey: 'handgun',
+          damageFormula: `3d6 ${xssScript}`,
+          rof: 2,
+          ammoCurrent: 5,
+          ammoMax: 8,
+          notes: `Smartlink ${xssImg}`,
+        },
+      ],
+      cyberware: [
+        {
+          id: 'cw_xss',
+          name: `Interface Neural ${xssScript}`,
+          slot: `neural ${xssImg}`,
+          humanityLoss: 14,
+          notes: `Link direto ${xssScript}`,
+        },
+      ],
+      criticalInjuries: [
+        { id: 'inj_1', name: `Braço Quebrado ${xssImg}`, effect: `-2 ${xssScript}`, treated: false },
+        { id: 'inj_2', name: 'Costela Trincada', effect: '-1 movimento', treated: true },
+      ],
+    },
+  };
+
+  const html = generateSingleFilePureHtml(cyberSheet, 'pt-BR');
+  assert.match(html, /data-paper-layout="cyberpunk"/);
+  assert.match(html, /class="paper-page paper-layout--cyberpunk"/);
+  const cyberMain = html.match(/<main[\s\S]*?<\/main>/)?.[0] ?? '';
+  assert.doesNotMatch(cyberMain, /paper-layout--generic/);
+  assert.match(html, /data-paper-page="1"/);
+  assert.match(html, /data-paper-page="2"/);
+  assert.match(html, /\/\/ NET\/\/RUNNER_DOSSIER/);
+  assert.match(html, /SP CABEÇA/);
+  assert.match(html, /7\/11/);
+  assert.match(html, /SP CORPO/);
+  assert.match(html, /9\/11/);
+  assert.match(html, /5\/8/);
+  assert.match(html, /ATIVO/);
+  assert.match(html, /TRATADO/);
+  assert.match(html, /Raven Microcyb/);
+  assert.match(html, /@page cyberpunk\s*\{\s*size:\s*A4 portrait;\s*margin:\s*8mm;\s*\}/);
+  assert.match(html, /\.paper-layout--cyberpunk\[data-paper-page="1"\]\s*\{[^}]*min-height:\s*279mm[^}]*overflow:\s*visible/);
+  assert.match(html, /data-print-style="classic-bw"\]\s*\.paper-cp-badge--alert/);
+  assert.match(html, /data-print-style="minimal"\]\s*\.paper-cp-badge--alert/);
+  assert.match(html, /break-inside:\s*avoid/);
+  assert.match(html, /print-color-adjust:\s*exact/);
+  assert.doesNotMatch(html, /<input\b/i);
+
+  assert.match(
+    html,
+    /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src https: data:;" \/>/,
+  );
+  assert.doesNotMatch(html, /<img src=x onerror=alert\(1\)>/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;\/script&gt;&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  const embedded = html.match(/<script type="application\/json" id="gridsheet-data">([\s\S]*?)<\/script>/);
+  assert.ok(embedded);
+  assert.doesNotMatch(embedded[1], /<\/script|[<>]/i);
+  assert.doesNotThrow(() => JSON.parse(embedded[1]));
 });
 
 test('buildPrintDocumentTitle prioritizes real character name over NOVO PERSONAGEM and printActiveSheetView uses isolated iframe when DOM is available', () => {

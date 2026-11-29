@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
-import { type AppLanguage } from '../core/i18n';
+import { type AppLanguage, getTranslations } from '../core/i18n';
 import {
   buildPaperSheetModel,
+  getCyberpunkBannerLabels,
+  type PaperCyberpunkModel,
   type PaperDotRow,
   type PaperDnd5eModel,
   type PaperExtraCard,
@@ -990,6 +992,247 @@ function Dnd5ePages({ model, data }: { model: PaperSheetModel; data: PaperDnd5eM
   );
 }
 
+function CyberpunkPages({ model, data }: { model: PaperSheetModel; data: PaperCyberpunkModel }) {
+  const { page1, page2 } = data;
+  const { labels } = model;
+  const t = getTranslations(model.lang).t;
+  const cpLabels = getCyberpunkBannerLabels(model.lang);
+  const id = page1.identityBanner;
+
+  return (
+    <>
+      <article
+        className="paper-page paper-layout--cyberpunk"
+        data-paper-page="1"
+        data-system-name={model.systemName}
+      >
+        <div>
+          <PaperPageHeader model={model} pageNumber={1} />
+          <div className="paper-cp-dossier-tag">{page1.headerTag}</div>
+          <div className="paper-cp-banner">
+            <div>
+              <div className="paper-id-k">{cpLabels.name}</div>
+              <div className="paper-id-v">{id.characterName}</div>
+            </div>
+            <div>
+              <div className="paper-id-k">{cpLabels.role}</div>
+              <div className="paper-id-v">{id.role || '—'}</div>
+            </div>
+            <div>
+              <div className="paper-id-k">{cpLabels.handle}</div>
+              <div className="paper-id-v">{id.handle || '—'}</div>
+            </div>
+            <div>
+              <div className="paper-id-k">{cpLabels.hp}</div>
+              <div className="paper-id-v">
+                {id.hp.summary}{' '}
+                <span
+                  className={`paper-cp-badge${id.woundState.status !== 'healthy' ? ' paper-cp-badge--alert' : ''}`}
+                  data-wound-status={id.woundState.status}
+                >
+                  {id.woundState.label}
+                </span>
+              </div>
+            </div>
+            <div>
+              <div className="paper-id-k">{t('cyberpunk.cyberware.humanityLabel')}</div>
+              <div className="paper-id-v">
+                {id.humanity.summary} · {t('cyberpunk.cyberware.effectiveEmpLabel')}: {id.humanity.effectiveEmp}/
+                {id.humanity.baseEmp}
+                {id.humanity.cyberpsychosisRisk ? (
+                  <>
+                    {' '}
+                    <span className="paper-cp-badge paper-cp-badge--alert">
+                      {t('cyberpunk.cyberware.cyberpsychosisRisk')}
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="paper-sec-rule">// {labels.attributes}</div>
+          <div className="paper-cp-stats-grid">
+            {page1.stats.map((st) => (
+              <div key={st.id} className="paper-cp-stat-box">
+                <div className="paper-id-k">{st.label}</div>
+                <div className="paper-cp-stat-val">{st.value}</div>
+                {st.formula ? <div className="paper-cp-sub">{st.formula}</div> : null}
+              </div>
+            ))}
+          </div>
+
+          <div className="paper-sec-rule">// {t('cyberpunk.combat.armorHeading')}</div>
+          <div className="paper-cp-armor-grid">
+            <div className="paper-cp-armor-box">
+              <span className="paper-id-k">{page1.armor.head.label}</span>
+              <strong>{page1.armor.head.summary}</strong>
+            </div>
+            <div className="paper-cp-armor-box">
+              <span className="paper-id-k">{page1.armor.body.label}</span>
+              <strong>{page1.armor.body.summary}</strong>
+            </div>
+          </div>
+
+          <div className="paper-sec-rule">// {t('cyberpunk.weapons.heading')}</div>
+          <div className="paper-card">
+            {page1.weapons.length > 0 ? (
+              <table className="paper-table">
+                <thead>
+                  <tr>
+                    <th>{cpLabels.weapon}</th>
+                    <th>{t('cyberpunk.weapons.damageLabel')}</th>
+                    <th>{t('cyberpunk.weapons.rofLabel')}</th>
+                    <th>{t('cyberpunk.weapons.ammoLabel')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page1.weapons.map((w) => (
+                    <tr key={w.id}>
+                      <td>
+                        <strong>{w.name}</strong>
+                        {w.notes ? <div className="paper-cp-sub">{w.notes}</div> : null}
+                      </td>
+                      <td>{w.damageFormula}</td>
+                      <td>{w.rof}</td>
+                      <td>{w.ammoSummary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="paper-empty">{t('cyberpunk.weapons.empty')}</div>
+            )}
+          </div>
+        </div>
+
+        <div>
+          <div className="paper-sec-rule">// {labels.skills}</div>
+          <div className="paper-cols-2">
+            {page1.skillColumns.map((col) => (
+              <div key={col.id} className="paper-col-box">
+                {col.items.map((item) => (
+                  <PaperFieldView key={item.id} field={item} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      </article>
+
+      <article className="paper-page paper-layout--cyberpunk" data-paper-page="2">
+        <PaperPageHeader model={model} pageNumber={2} />
+        <div className="paper-cols-2">
+          <div>
+            <div className="paper-sec-rule">// {t('cyberpunk.cyberware.heading')}</div>
+            <div className="paper-xp-row">
+              <span>
+                {t('cyberpunk.cyberware.humanityLabel')}: {id.humanity.summary}
+              </span>
+              <span>
+                {t('cyberpunk.cyberware.effectiveEmpLabel')}: {id.humanity.effectiveEmp}
+              </span>
+              <span>
+                -{id.humanity.totalLoss} {t('cyberpunk.cyberware.humanityLossLabel')}
+              </span>
+            </div>
+            <div className="paper-card">
+              {page2.cyberware.length > 0 ? (
+                <table className="paper-table">
+                  <thead>
+                    <tr>
+                      <th>{t('cyberpunk.cyberware.heading')}</th>
+                      <th>{t('cyberpunk.cyberware.slotLabel')}</th>
+                      <th>{t('cyberpunk.cyberware.humanityLossLabel')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {page2.cyberware.map((cw) => (
+                      <tr key={cw.id}>
+                        <td>
+                          <strong>{cw.name}</strong>
+                          {cw.notes ? <div className="paper-cp-sub">{cw.notes}</div> : null}
+                        </td>
+                        <td>{cw.slot}</td>
+                        <td>-{cw.humanityLoss}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="paper-empty">{t('cyberpunk.cyberware.empty')}</div>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="paper-sec-rule">// {t('cyberpunk.combat.critInjuriesHeading')}</div>
+            <div className="paper-card">
+              {page2.criticalInjuries.length > 0 ? (
+                page2.criticalInjuries.map((inj) => (
+                  <div
+                    key={inj.id}
+                    className="paper-structured-item paper-cp-injury"
+                    data-treated={inj.treated ? 'true' : 'false'}
+                  >
+                    <div className="paper-track-head">
+                      <strong>{inj.name}</strong>
+                      <span
+                        className={`paper-cp-badge${inj.treated ? '' : ' paper-cp-badge--alert'}`}
+                      >
+                        {inj.statusLabel}
+                      </span>
+                    </div>
+                    {inj.effect ? <div className="paper-cp-sub">{inj.effect}</div> : null}
+                  </div>
+                ))
+              ) : (
+                <div className="paper-empty">{t('cyberpunk.combat.critInjuriesEmpty')}</div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {page2.equipment.length > 0 ? (
+          <>
+            <div className="paper-sec-rule">// {labels.equipment}</div>
+            <div className="paper-card">
+              {page2.equipment.map((eq) => (
+                <PaperFieldView key={eq.id} field={eq} />
+              ))}
+            </div>
+          </>
+        ) : null}
+
+        {page2.notes.length > 0 ? (
+          <>
+            <div className="paper-sec-rule">// {labels.biographyNotes}</div>
+            {page2.notes.map((n) => (
+              <div key={n.id} className="paper-note-box">
+                <strong>{n.label}: </strong>
+                {n.value}
+              </div>
+            ))}
+          </>
+        ) : null}
+
+        <PaperXpSection xp={page2.xpSummary} labels={labels} />
+
+        {page2.extraCards.length > 0 ? (
+          <>
+            <div className="paper-sec-rule">// {labels.extraSections}</div>
+            <div className="paper-generic-grid">
+              {page2.extraCards.map((card) => (
+                <PaperExtraCardView key={card.id} card={card} />
+              ))}
+            </div>
+          </>
+        ) : null}
+      </article>
+    </>
+  );
+}
+
 function GenericPages({ model }: { model: PaperSheetModel }) {
   const pages = model.generic?.pages ?? [];
   return (
@@ -1034,10 +1277,10 @@ export function PaperSheetPrintView({ sheet, language, printStyle }: PaperSheetP
       {model.layout === 'dnd5e' && model.dnd5e ? (
         <Dnd5ePages model={model} data={model.dnd5e} />
       ) : null}
-      {/* shortcut: fallback to generic pages until dedicated CyberpunkPages print component lands */}
-      {model.layout === 'generic' || (model.layout === 'cyberpunk' && Boolean(model.generic)) ? (
-        <GenericPages model={model} />
+      {model.layout === 'cyberpunk' && model.cyberpunk ? (
+        <CyberpunkPages model={model} data={model.cyberpunk} />
       ) : null}
+      {model.layout === 'generic' ? <GenericPages model={model} /> : null}
     </div>
   );
 }

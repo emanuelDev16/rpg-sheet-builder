@@ -436,6 +436,16 @@ export interface PaperCyberpunkModel {
   };
 }
 
+export function getCyberpunkBannerLabels(lang: AppLanguage) {
+  if (lang === 'en') {
+    return { name: 'NAME', role: 'ROLE', handle: 'HANDLE', hp: 'HP', weapon: 'WEAPON' };
+  }
+  if (lang === 'es') {
+    return { name: 'NOMBRE', role: 'ROL', handle: 'HANDLE', hp: 'PV', weapon: 'ARMA' };
+  }
+  return { name: 'NOME', role: 'ROLE', handle: 'HANDLE', hp: 'PV', weapon: 'ARMA' };
+}
+
 export interface PaperGenericPage {
   pageNumber: number;
   tabLabel: string;
@@ -2510,8 +2520,6 @@ export function buildPaperSheetModel(
 
   if (layout === 'cyberpunk') {
     const cyberpunk = buildCyberpunkModel(sheet, evaluation, consumedCardIds, consumedFieldIds, lang);
-    // shortcut: temporary generic fallback keeps pureHtmlExporter rendering pages 1-2 until renderCyberpunkPagesHtml lands
-    const generic = buildGenericModel(sheet, systemId, evaluation, lang);
     return {
       layout,
       systemId,
@@ -2525,7 +2533,6 @@ export function buildPaperSheetModel(
       labels,
       rollLogs,
       cyberpunk,
-      generic,
     };
   }
 
