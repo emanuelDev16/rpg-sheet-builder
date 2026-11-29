@@ -1,13 +1,17 @@
 import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   applyDndDamage, applyDndHeal, applyLongRest, DND5E_ABILITIES, formatSignedMod,
-  getAbilityModifier, normalizeDnd5eState, rollD20Check, rollDeathSave, setTempHp, spendHitDieShortRest,
+  getAbilityModifier, getSpellAttackBonus, getSpellSaveDC, normalizeDnd5eState, rollD20Check, rollDeathSave, setTempHp, spendHitDieShortRest,
   type Dnd5eAbilityKey, type Dnd5eDeathSavesState, type Dnd5eHitDieType, type Dnd5eRollMode,
   type Dnd5eSkillKey, type Dnd5eSkillProficiency, type Dnd5eSpellcastingAbilityKey, type Dnd5eState,
 } from '../core/dnd5eRules';
+import { parseDnd5eGrimoireMeta } from '../core/catalogs/dnd5e/types';
 import { playDiceClatter } from '../core/diceAudio';
 import type { AppTranslations } from '../core/i18n';
-import { type CharacterSheetState, type RollLogEntry, type SheetEvaluation, touchSheetMetadata, updateFieldValue } from '../core/sheetModel';
+import {
+  type CharacterSheetState, type RepeatableRow, type RollLogEntry, type SheetEvaluation, touchSheetMetadata, updateFieldValue,
+} from '../core/sheetModel';
+import { normalizeCatalogText } from '../core/systems/catalogTypes';
 import type { Dnd5eCardContext } from '../components/BentoCard';
 
 function nowTimeString(): string {
@@ -15,7 +19,12 @@ function nowTimeString(): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
-function syncDnd5eFields(prev: CharacterSheetState, nextState: Dnd5eState, nextHpValue?: number): CharacterSheetState {
+function syncDnd5eFields(
+  prev: CharacterSheetState,
+  nextState: Dnd5eState,
+  nextHpValue?: number,
+  activateConcentration = false,
+): CharacterSheetState {
   return {
     ...prev,
     dnd5eState: nextState,
@@ -26,6 +35,7 @@ function syncDnd5eFields(prev: CharacterSheetState, nextState: Dnd5eState, nextH
         if (nextHpValue !== undefined && (f.id === 'f_hp' || k === 'hp') && f.kind === 'resource') return { ...f, value: nextHpValue };
         if ((f.id === 'f_hit_dice' || k === 'hit_dice') && f.kind === 'resource') return { ...f, value: nextState.hitDice.current, max: nextState.hitDice.max, label: `HIT DICE (${nextState.hitDice.die})` };
         if ((f.id === 'f_inspiration' || k === 'inspiration') && f.kind === 'boolean') return { ...f, value: nextState.inspiration };
+        if (activateConcentration && (f.id === 'f_concentration' || k === 'concentration') && f.kind === 'boolean') return { ...f, value: true };
         if ((f.id === 'f_nivel' || k === 'level') && f.kind === 'number') return { ...f, value: nextState.level };
         const slotMatch = k.match(/^slots_(\d+)/);
         if (slotMatch && f.kind === 'resource') {
@@ -53,6 +63,8 @@ export interface UseDnd5eHandlersResult {
   rollMode: Dnd5eRollMode;
   setRollMode: Dispatch<SetStateAction<Dnd5eRollMode>>;
   rollD20: (label: string, bonus: number, options?: { isDeathSave?: boolean; overrideMode?: Dnd5eRollMode }) => void;
+  handleAddDnd5eGrimoireRow: (fieldId: string, row: RepeatableRow) => void;
+  handleCastDnd5eGrimoireItem: (row: RepeatableRow) => void;
 }
 
 /** Encapsulates D&D 5e d20 rolling, HP/rest mutations, Death Saves, and Spell Slot handlers. */
@@ -79,6 +91,146 @@ export function useDnd5eHandlers({
     showToast(entry);
     setSheet((prev) => ({ ...prev, rollLogs: [entry, ...prev.rollLogs].slice(0, 30) }));
   }, [rollMode, setSheet, showToast]);
+
+  const handleAddDnd5eGrimoireRow = useCallback((fieldId: string, row: RepeatableRow) => {
+    if (!enabled) return;
+    const incomingNorm = normalizeCatalogText(typeof row.col1 === 'string' ? row.col1 : '');
+    setSheet((prev) =>
+      touchSheetMetadata({
+        ...prev,
+        cards: prev.cards.map((card) => ({
+          ...card,
+          fields: card.fields.map((f) => {
+            if (f.id !== fieldId || f.kind !== 'repeatable') return f;
+            const rows = f.rows ?? [];
+            const duplicate = rows.some(
+              (r) => r.id === row.id || (incomingNorm.length > 0 && typeof r.col1 === 'string' && normalizeCatalogText(r.col1) === incomingNorm),
+            );
+            return duplicate ? f : { ...f, rows: [...rows, row] };
+          }),
+        })),
+      }),
+    );
+  }, [enabled, setSheet]);
+
+  const handleCastDnd5eGrimoireItem = useCallback((row: RepeatableRow) => {
+    if (!enabled) return;
+    const meta = parseDnd5eGrimoireMeta(row.col2);
+    const fallbackLevel = Math.max(1, Math.min(20, Math.round(evaluation.variables.level ?? 1)));
+    const state = normalizeDnd5eState(sheet.dnd5eState, { level: fallbackLevel });
+    const abilityScores = Object.fromEntries(
+      DND5E_ABILITIES.map((ab) => [ab.key, Math.max(1, Math.min(30, Math.round(evaluation.variables[ab.fieldKey] ?? 10)))]),
+    ) as Record<Dnd5eAbilityKey, number>;
+    const spellAb = state.spellcasting.ability;
+    const spellDc = getSpellSaveDC(abilityScores[spellAb], state.level);
+    const spellAtk = getSpellAttackBonus(abilityScores[spellAb], state.level);
+    const itemName = (typeof row.col1 === 'string' ? row.col1.trim() : '') || t.t('dnd5e.grimoire.unnamedItem');
+    const entryId = `log_cast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const timestamp = nowTimeString();
+
+    let nextState = state;
+    let slotTag = '';
+    if (meta.spellLevel !== null && meta.spellLevel >= 1) {
+      const slot = state.spellcasting.slots.find((s) => s.level === meta.spellLevel);
+      if (!slot || slot.used >= slot.max) {
+        const noSlotLabel = t.t('dnd5e.grimoire.noSlotLabel', { level: meta.spellLevel });
+        const warnEntry: RollLogEntry = {
+          id: entryId,
+          timestamp,
+          label: `${itemName} · ${noSlotLabel}`,
+          total: 0,
+          formula: noSlotLabel,
+          breakdown: t.t('dnd5e.grimoire.noSlotBreakdown', {
+            name: itemName,
+            level: meta.spellLevel,
+            used: slot?.used ?? 0,
+            max: slot?.max ?? 0,
+          }),
+        };
+        showToast(warnEntry);
+        setSheet((prev) => ({ ...prev, rollLogs: [warnEntry, ...prev.rollLogs].slice(0, 30) }));
+        triggerFlash(t.t('dnd5e.grimoire.noSlotFlash', { level: meta.spellLevel }));
+        return;
+      }
+      const nextUsed = slot.used + 1;
+      nextState = {
+        ...state,
+        spellcasting: {
+          ...state.spellcasting,
+          slots: state.spellcasting.slots.map((s) => (s.level === meta.spellLevel ? { ...s, used: nextUsed } : s)),
+        },
+      };
+      slotTag = t.t('dnd5e.grimoire.slotSpentTag', {
+        level: meta.spellLevel,
+        remaining: Math.max(0, slot.max - nextUsed),
+        max: slot.max,
+      });
+    } else if (meta.isCantrip) {
+      slotTag = t.t('dnd5e.grimoire.cantripTag');
+    }
+
+    const activateConc = meta.requiresConcentration;
+    const concTag = activateConc ? t.t('dnd5e.grimoire.concActivatedTag') : '';
+    let entry: RollLogEntry;
+
+    if (meta.spellLevel !== null && meta.resolution === 'attack') {
+      const res = rollD20Check({ mode: rollMode, bonus: spellAtk });
+      const modeTag = res.mode === 'advantage' ? ' (ADV)' : res.mode === 'disadvantage' ? ' (DIS)' : '';
+      const bonusStr = spellAtk === 0 ? '' : spellAtk > 0 ? ` + ${spellAtk}` : ` - ${Math.abs(spellAtk)}`;
+      entry = {
+        id: entryId,
+        timestamp,
+        label: `${itemName} · ${t.t('dnd5e.spellAttackBtn')}`,
+        total: res.total,
+        formula: `1d20${bonusStr}${modeTag}`,
+        breakdown: [`d20[${res.dice.join(', ')}] → ${res.kept}${bonusStr} = ${res.total}`, slotTag, concTag].filter(Boolean).join(' · '),
+        isCritical: res.isNat20,
+        isFumble: res.isNat1,
+        d20Mode: res.mode,
+        d20Dice: res.dice,
+        d20Kept: res.kept,
+        d20Discarded: res.discarded,
+      };
+      playDiceClatter({ diceCount: res.dice.length, isCritical: res.isNat20, isFumble: res.isNat1 });
+    } else if (meta.spellLevel !== null && meta.resolution === 'save') {
+      const abShort = meta.saveAbility ? t.t(`dnd5e.abilityShort.${meta.saveAbility}`) : '—';
+      const dcLabel = `${t.t('dnd5e.spellSaveDc')} ${spellDc}`;
+      entry = {
+        id: entryId,
+        timestamp,
+        label: `${itemName} · ${dcLabel} (${abShort})`,
+        total: spellDc,
+        formula: [dcLabel, abShort, slotTag].filter(Boolean).join(' · '),
+        breakdown: [t.t('dnd5e.grimoire.saveBreakdown', { dc: spellDc, ability: abShort }), slotTag, concTag].filter(Boolean).join(' · '),
+      };
+    } else if (meta.spellLevel !== null) {
+      entry = {
+        id: entryId,
+        timestamp,
+        label: itemName,
+        total: meta.spellLevel,
+        formula: [slotTag, concTag].filter(Boolean).join(' · ') || t.t('dnd5e.grimoire.castCantripBtn'),
+        breakdown: [t.t('dnd5e.grimoire.castBreakdown', { name: itemName }), slotTag, concTag].filter(Boolean).join(' · '),
+      };
+    } else {
+      const rawCost = typeof row.col2 === 'string' ? row.col2.trim() : '';
+      entry = {
+        id: entryId,
+        timestamp,
+        label: `${itemName} · ${t.t('dnd5e.grimoire.traitUsedTag')}`,
+        total: 1,
+        formula: rawCost || t.t('dnd5e.grimoire.traitUsedTag'),
+        breakdown: [t.t('dnd5e.grimoire.traitUsedBreakdown', { name: itemName }), concTag].filter(Boolean).join(' · '),
+      };
+    }
+
+    setSheet((prev) => {
+      const synced = touchSheetMetadata(syncDnd5eFields(prev, nextState, undefined, activateConc));
+      return { ...synced, rollLogs: [entry, ...synced.rollLogs].slice(0, 30) };
+    });
+    showToast(entry);
+    triggerFlash(t.t('dnd5e.grimoire.castFlash', { name: itemName }));
+  }, [enabled, evaluation.variables, rollMode, setSheet, sheet.dnd5eState, showToast, t, triggerFlash]);
 
   const dnd5eContext = useMemo<Dnd5eCardContext | undefined>(() => {
     if (!enabled) return undefined;
@@ -159,5 +311,5 @@ export function useDnd5eHandlers({
     };
   }, [enabled, sheet, evaluation, rollD20, setSheet, showToast, triggerFlash, t]);
 
-  return { dnd5eContext, rollMode, setRollMode, rollD20 };
+  return { dnd5eContext, rollMode, setRollMode, rollD20, handleAddDnd5eGrimoireRow, handleCastDnd5eGrimoireItem };
 }

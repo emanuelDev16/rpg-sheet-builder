@@ -3088,6 +3088,113 @@ div:has(> [data-testid="home-rules-drawer"]) {
   }
 }
 
+/* ============================================================================
+   D&D 5E GRIMOIRE TRIGGERS (Tri-tema: light / dark / eink + forced-colors)
+   ============================================================================ */
+.dnd5e-grimoire-catalog-btn {
+  font-family: var(--font-mono);
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+}
+
+.dnd5e-grimoire-catalog-btn:hover {
+  background-color: var(--accent-hover);
+}
+
+.dnd5e-grimoire-trigger-btn {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+}
+
+.dnd5e-grimoire-trigger-btn:hover {
+  background-color: var(--accent-hover);
+}
+
+.dnd5e-grimoire-trigger-btn.is-trait {
+  background-color: var(--bg-strip);
+  color: var(--ink-primary);
+  border-color: var(--border-ink);
+}
+
+.dnd5e-grimoire-trigger-btn.is-empty {
+  background-color: var(--bg-strip);
+  color: var(--ink-muted);
+  border-style: dashed;
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+
+.dnd5e-grimoire-catalog-btn:focus-visible,
+.dnd5e-grimoire-trigger-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+[data-theme="eink"] .dnd5e-grimoire-catalog-btn,
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn,
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-trait,
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-empty {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+[data-theme="eink"] .dnd5e-grimoire-catalog-btn,
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn {
+  background-color: var(--ink-primary);
+  color: var(--bg-card);
+  border-color: var(--ink-primary);
+}
+
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-trait,
+[data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-empty {
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
+}
+
+@media (forced-colors: active) {
+  .dnd5e-grimoire-catalog-btn,
+  .dnd5e-grimoire-trigger-btn {
+    border: 1px solid ButtonText !important;
+  }
+
+  .dnd5e-grimoire-trigger-btn.is-empty {
+    color: GrayText !important;
+    border-color: GrayText !important;
+  }
+}
+
 /* Final cascade guard for Ctrl+P isolation */
 @media print {
   html body #root > .app-screen-root,
