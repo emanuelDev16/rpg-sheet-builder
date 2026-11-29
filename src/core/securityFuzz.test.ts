@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
-  createDnd5ePreset, createWorldOfDarknessSheet, createWorldOfDarknessV5Sheet,
+  createCyberpunkPreset, createDnd5ePreset, createWorldOfDarknessSheet, createWorldOfDarknessV5Sheet,
   parseAndValidateImportPayload, validateSheetPayload, type CharacterSheetState,
 } from './sheetModel';
 import { generateSingleFilePureHtml, sanitizeUrl } from './pureHtmlExporter';
@@ -31,15 +31,16 @@ const assertNoProtoPollution = () => expect(({} as Record<string, unknown>).poll
 const V5_BASE = createWorldOfDarknessV5Sheet();
 const V20_BASE = createWorldOfDarknessSheet();
 const DND_BASE = createDnd5ePreset();
+const CYBERPUNK_BASE = createCyberpunkPreset();
 
 function injectDangerousJson(
-  target: 'root' | 'card' | 'field' | 'touchstone' | 'merit' | 'haven' | 'rollLog' | 'dnd5e' | 'xpMult' | 'bundle',
+  target: 'root' | 'card' | 'field' | 'touchstone' | 'merit' | 'haven' | 'rollLog' | 'dnd5e' | 'cyberpunk' | 'xpMult' | 'bundle',
   key: string,
   noise: string,
 ): string {
   const pair = `${JSON.stringify(key)}:${JSON.stringify({ polluted: true, noise })}`;
   if (target === 'root') return `{${pair},"systemName":"WoD","systemCode":"V5","characterName":"T","cards":[]}`;
-  const base = target === 'dnd5e' ? DND_BASE : V5_BASE;
+  const base = target === 'dnd5e' ? DND_BASE : target === 'cyberpunk' ? CYBERPUNK_BASE : V5_BASE;
   const json = JSON.stringify({
     ...base,
     touchstones: [{ id: 'ts_1', conviction: 'C', touchstone: 'T' }],
@@ -51,7 +52,8 @@ function injectDangerousJson(
   if (target === 'bundle') return `{"sheets":[${json.replace('"cards":[{', () => `"cards":[{${pair},`)}]}`;
   const markers: Record<string, string> = {
     card: '"cards":[{', field: '"fields":[{', touchstone: '"touchstones":[{', merit: '"meritsFlaws":[{',
-    haven: '"havens":[{', rollLog: '"rollLogs":[{', dnd5e: '"dnd5eState":{', xpMult: '"customMultipliers":{',
+    haven: '"havens":[{', rollLog: '"rollLogs":[{', dnd5e: '"dnd5eState":{', cyberpunk: '"cyberpunkState":{',
+    xpMult: '"customMultipliers":{',
   };
   return json.replace(markers[target], () => `${markers[target]}${pair},`);
 }
@@ -114,6 +116,36 @@ describe('security fuzzing — JSON importer & schema validator', () => {
     expect(validateSheetPayload(badDie).valid).toBe(false);
   });
 
+  it('handles corrupted cyberpunkState envelopes and hostile objects cleanly without throwing', () => {
+    const slotArb = fc.constantFrom(
+      'cyberpunkState', 'armor', 'armor.head', 'armor.body', 'humanity',
+      'cyberware', 'weapons', 'criticalInjuries', 'systemId', 'rulePreset',
+    );
+    const hostileArb = fc.oneof(fc.jsonValue({ maxDepth: 3 }), fc.constant({ toString: 1, valueOf: 1 }));
+    fc.assert(
+      fc.property(slotArb, hostileArb, (slot, corrupt) => {
+        const clone = structuredClone(CYBERPUNK_BASE) as unknown as Record<string, unknown>;
+        const cs = clone.cyberpunkState as Record<string, unknown>;
+        if (slot === 'cyberpunkState' || slot === 'systemId' || slot === 'rulePreset') {
+          clone[slot] = corrupt;
+        } else if (slot.includes('.')) {
+          const [parent, child] = slot.split('.');
+          (cs[parent] as Record<string, unknown>)[child] = corrupt;
+        } else {
+          cs[slot] = corrupt;
+        }
+        const vRes = validateSheetPayload(clone);
+        expect(typeof vRes.valid).toBe('boolean');
+        expect(Array.isArray(vRes.errors)).toBe(true);
+        expect(typeof parseAndValidateImportPayload(JSON.stringify(clone)).valid).toBe('boolean');
+        const html = generateSingleFilePureHtml(clone as unknown as CharacterSheetState, 'pt-BR');
+        expect(html).toContain('Content-Security-Policy');
+        assertNoProtoPollution();
+      }),
+      FUZZ_OPTS,
+    );
+  });
+
   it('rejects __proto__, constructor, and prototype keys at every nested level', () => {
     for (const target of ['field', 'bundle'] as const) {
       const dollarRaw = injectDangerousJson(target, '__proto__', "$& $' $` $$");
@@ -121,7 +153,7 @@ describe('security fuzzing — JSON importer & schema validator', () => {
       if (target !== 'bundle') expect(validateSheetPayload(JSON.parse(dollarRaw)).valid).toBe(false);
     }
     const targetArb = fc.constantFrom(
-      'root', 'card', 'field', 'touchstone', 'merit', 'haven', 'rollLog', 'dnd5e', 'xpMult', 'bundle',
+      'root', 'card', 'field', 'touchstone', 'merit', 'haven', 'rollLog', 'dnd5e', 'cyberpunk', 'xpMult', 'bundle',
     );
     fc.assert(
       fc.property(fc.constantFrom(...DANGEROUS_KEYS), targetArb, fc.string({ maxLength: 20 }), (key, target, noise) => {
@@ -151,19 +183,32 @@ describe('security fuzzing — standalone HTML exporter, URL sanitizer & CSP', (
     );
   });
 
-  it('enforces CSP, prevents script breakouts, and blocks dangerous href/src across WoD and D&D 5e', () => {
+  it('enforces CSP, prevents script breakouts, and blocks dangerous href/src across WoD, D&D 5e, and Cyberpunk', () => {
     fc.assert(
       fc.property(
-        fc.constantFrom<'v5' | 'v20' | 'dnd5e'>('v5', 'v20', 'dnd5e'),
+        fc.constantFrom<'v5' | 'v20' | 'dnd5e' | 'cyberpunk'>('v5', 'v20', 'dnd5e', 'cyberpunk'),
         adversarialTextArb, adversarialTextArb, adversarialTextArb, adversarialUrlArb,
         (kind, v1, v2, v3, url) => {
-          const base = kind === 'v5' ? V5_BASE : kind === 'v20' ? V20_BASE : DND_BASE;
+          const base = kind === 'v5' ? V5_BASE : kind === 'v20' ? V20_BASE : kind === 'dnd5e' ? DND_BASE : CYBERPUNK_BASE;
           const tainted: CharacterSheetState = {
             ...structuredClone(base), characterName: v1, systemName: v2, systemCode: v3,
             touchstones: [{ id: 'ts_f', conviction: v1, touchstone: v2, notes: v3 }],
             meritsFlaws: [{ id: 'mf_f', kind: 'flaw', name: v2, rating: 2, notes: v1 }],
             havens: [{ id: 'hv_f', name: v3, location: v1, rating: 3, traits: [v1, v2], notes: v2 }],
             rollLogs: [{ id: 'rl_f', timestamp: v1, label: v2, total: 5, formula: v3, breakdown: v1 }],
+            ...(kind === 'cyberpunk'
+              ? {
+                  cyberpunkState: {
+                    ...structuredClone(CYBERPUNK_BASE.cyberpunkState!),
+                    cyberware: [{ id: 'cw_f', name: v1, slot: v2, humanityLoss: 7, notes: v3 }],
+                    weapons: [{
+                      id: 'wpn_f', name: v2, skillKey: 'handgun', damageFormula: v3,
+                      rof: 2, ammoCurrent: 4, ammoMax: 8, notes: v1,
+                    }],
+                    criticalInjuries: [{ id: 'inj_f', name: v3, effect: v1, treated: false }],
+                  },
+                }
+              : {}),
           };
           tainted.cards[0] = {
             ...tainted.cards[0], title: v1, code: v2,

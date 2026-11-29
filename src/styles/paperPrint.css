@@ -12,6 +12,11 @@
   margin: 7mm;
 }
 
+@page cyberpunk {
+  size: A4 portrait;
+  margin: 8mm;
+}
+
 @media print {
   * {
     box-sizing: border-box !important;
@@ -100,6 +105,17 @@
     overflow: visible;
   }
 
+  .paper-layout--cyberpunk[data-paper-page="1"] {
+    min-height: 279mm !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .paper-layout--cyberpunk:not([data-paper-page="1"]) {
+    min-height: 279mm !important;
+  }
+
   .paper-page:last-child {
     break-after: auto;
     page-break-after: auto;
@@ -139,12 +155,24 @@
     border: 1.5px solid #0b0b0b;
   }
 
+  .paper-layout--cyberpunk {
+    page: cyberpunk;
+    border: 1.5px solid #0b0b0b;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #0b0b0b;
+  }
+
   .paper-block,
   .paper-card,
   .paper-structured-item,
   .paper-disc-box,
   .paper-ability-medallion,
-  .paper-table tr {
+  .paper-table tr,
+  .paper-cp-banner,
+  .paper-cp-stat-box,
+  .paper-cp-armor-box,
+  .paper-cp-injury {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -235,14 +263,22 @@
   }
 
   .paper-layout--dnd5e .paper-sec-rule,
-  .paper-layout--generic .paper-sec-rule {
+  .paper-layout--generic .paper-sec-rule,
+  .paper-layout--cyberpunk .paper-sec-rule {
     color: #0b0b0b;
+  }
+
+  .paper-layout--cyberpunk .paper-editorial-title,
+  .paper-layout--cyberpunk .paper-sec-rule {
+    font-family: 'JetBrains Mono', monospace;
   }
 
   .paper-layout--dnd5e .paper-sec-rule::before,
   .paper-layout--dnd5e .paper-sec-rule::after,
   .paper-layout--generic .paper-sec-rule::before,
-  .paper-layout--generic .paper-sec-rule::after {
+  .paper-layout--generic .paper-sec-rule::after,
+  .paper-layout--cyberpunk .paper-sec-rule::before,
+  .paper-layout--cyberpunk .paper-sec-rule::after {
     background: #0b0b0b;
   }
 
@@ -918,6 +954,114 @@
     text-decoration: none;
   }
 
+  .paper-layout--cyberpunk .paper-card-tag,
+  .paper-layout--cyberpunk .paper-dot.filled {
+    color: #0b0b0b;
+  }
+
+  .paper-layout--cyberpunk .paper-card,
+  .paper-layout--cyberpunk .paper-col-box,
+  .paper-layout--cyberpunk .paper-xp-row,
+  .paper-layout--cyberpunk .paper-structured-item,
+  .paper-layout--cyberpunk .paper-note-box {
+    border: 1.5px solid #0b0b0b;
+    border-radius: 4px;
+    background: #ffffff !important;
+  }
+
+  .paper-cp-dossier-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 7.4pt;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #0b0b0b;
+    margin-bottom: 3.5px;
+  }
+
+  .paper-cp-banner {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1.2fr 1.6fr;
+    gap: 6px;
+    border: 1.5px solid #0b0b0b;
+    border-radius: 4px;
+    padding: 4.5px 6px;
+    margin-bottom: 4.5px;
+    background: #ffffff;
+  }
+
+  .paper-cp-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 4.5px;
+  }
+
+  .paper-cp-stat-box {
+    border: 1.5px solid #0b0b0b;
+    border-radius: 4px;
+    padding: 3px 5px;
+    background: #ffffff;
+    text-align: center;
+  }
+
+  .paper-cp-stat-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #0b0b0b;
+  }
+
+  .paper-cp-armor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5.5px;
+    margin-bottom: 4.5px;
+  }
+
+  .paper-cp-armor-box {
+    border: 1.5px solid #0b0b0b;
+    border-radius: 4px;
+    padding: 3.5px 6px;
+    background: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8.5pt;
+  }
+
+  .paper-cp-badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 6.6pt;
+    font-weight: 800;
+    padding: 0.5px 4px;
+    border: 1px solid #0b0b0b;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #0b0b0b;
+    text-transform: uppercase;
+  }
+
+  .paper-cp-badge--alert {
+    background: #0b0b0b !important;
+    color: #ffffff !important;
+  }
+
+  .paper-cp-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 6.9pt;
+    color: #3d332d;
+    overflow-wrap: anywhere;
+  }
+
+  .paper-empty {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 7.5pt;
+    color: #3d332d;
+    padding: 2px 0;
+  }
+
   /* ==========================================================================
      PRINT STYLE: CLASSIC B&W (Toner/Ink Saver, 100% #0B0B0B on #FFFFFF, 1px)
      ========================================================================== */
@@ -933,7 +1077,8 @@
     background-image: none !important;
   }
 
-  .paper-print-root[data-print-style="classic-bw"] .paper-layout--generic {
+  .paper-print-root[data-print-style="classic-bw"] .paper-layout--generic,
+  .paper-print-root[data-print-style="classic-bw"] .paper-layout--cyberpunk {
     border: 1px solid #0b0b0b !important;
   }
 
@@ -998,7 +1143,8 @@
     background: #ffffff !important;
   }
 
-  .paper-print-root[data-print-style="classic-bw"] .paper-badge {
+  .paper-print-root[data-print-style="classic-bw"] .paper-badge,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-badge--alert {
     background: #ffffff !important;
     color: #0b0b0b !important;
     border: 1px solid #0b0b0b !important;
@@ -1055,7 +1201,10 @@
     border: 1px solid #0b0b0b !important;
   }
 
-  .paper-print-root[data-print-style="classic-bw"] .paper-dnd-banner {
+  .paper-print-root[data-print-style="classic-bw"] .paper-dnd-banner,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-banner,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-stat-box,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-armor-box {
     border: 1px solid #0b0b0b !important;
   }
 
@@ -1083,8 +1232,10 @@
   .paper-print-root[data-print-style="minimal"] .paper-layout--wod-v5,
   .paper-print-root[data-print-style="minimal"] .paper-layout--wod-v20,
   .paper-print-root[data-print-style="minimal"] .paper-layout--dnd5e,
-  .paper-print-root[data-print-style="minimal"] .paper-layout--generic {
+  .paper-print-root[data-print-style="minimal"] .paper-layout--generic,
+  .paper-print-root[data-print-style="minimal"] .paper-layout--cyberpunk {
     border: none !important;
+    border-radius: 0 !important;
     outline: none !important;
     clip-path: none !important;
     background-image: none !important;
@@ -1140,7 +1291,9 @@
     color: #0b0b0b !important;
   }
 
-  .paper-print-root[data-print-style="minimal"] .paper-badge {
+  .paper-print-root[data-print-style="minimal"] .paper-badge,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-badge,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-badge--alert {
     background: #ffffff !important;
     color: #0b0b0b !important;
     border: 0.75px solid #0b0b0b !important;
@@ -1199,7 +1352,10 @@
     border: 0.75px solid #0b0b0b !important;
   }
 
-  .paper-print-root[data-print-style="minimal"] .paper-dnd-banner {
+  .paper-print-root[data-print-style="minimal"] .paper-dnd-banner,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-banner,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-stat-box,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-armor-box {
     border: 0.75px solid #0b0b0b !important;
     background: #ffffff !important;
   }

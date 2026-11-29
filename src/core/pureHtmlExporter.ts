@@ -16,6 +16,8 @@ export {
 };
 import {
   buildPaperSheetModel,
+  getCyberpunkBannerLabels,
+  type PaperCyberpunkModel,
   type PaperDotRow,
   type PaperDnd5eModel,
   type PaperExtraCard,
@@ -657,6 +659,136 @@ function renderDnd5ePagesHtml(model: PaperSheetModel, data: PaperDnd5eModel): st
   ${page3Html}`;
 }
 
+function renderCyberpunkPagesHtml(model: PaperSheetModel, data: PaperCyberpunkModel): string {
+  const { page1, page2 } = data;
+  const { labels } = model;
+  const t = getTranslations(model.lang).t;
+  const cpLabels = getCyberpunkBannerLabels(model.lang);
+  const id = page1.identityBanner;
+
+  const statsHtml = page1.stats
+    .map(
+      (st) =>
+        `<div class="paper-cp-stat-box"><div class="paper-id-k">${escapeHtml(st.label)}</div><div class="paper-cp-stat-val">${escapeHtml(st.value)}</div>${
+          st.formula ? `<div class="paper-cp-sub">${escapeHtml(st.formula)}</div>` : ''
+        }</div>`,
+    )
+    .join('');
+
+  const weaponsHtml = page1.weapons.length
+    ? `<table class="paper-table">
+        <thead><tr><th>${escapeHtml(cpLabels.weapon)}</th><th>${escapeHtml(t('cyberpunk.weapons.damageLabel'))}</th><th>${escapeHtml(t('cyberpunk.weapons.rofLabel'))}</th><th>${escapeHtml(t('cyberpunk.weapons.ammoLabel'))}</th></tr></thead>
+        <tbody>${page1.weapons
+          .map(
+            (w) =>
+              `<tr><td><strong>${escapeHtml(w.name)}</strong>${w.notes ? `<div class="paper-cp-sub">${escapeHtml(w.notes)}</div>` : ''}</td><td>${escapeHtml(w.damageFormula)}</td><td>${escapeHtml(String(w.rof))}</td><td>${escapeHtml(w.ammoSummary)}</td></tr>`,
+          )
+          .join('')}</tbody>
+      </table>`
+    : `<div class="paper-empty">${escapeHtml(t('cyberpunk.weapons.empty'))}</div>`;
+
+  const skillsHtml = page1.skillColumns
+    .map((col) => `<div class="paper-col-box">${col.items.map(renderFieldItemHtml).join('')}</div>`)
+    .join('');
+
+  const cyberwareHtml = page2.cyberware.length
+    ? `<table class="paper-table">
+        <thead><tr><th>${escapeHtml(t('cyberpunk.cyberware.heading'))}</th><th>${escapeHtml(t('cyberpunk.cyberware.slotLabel'))}</th><th>${escapeHtml(t('cyberpunk.cyberware.humanityLossLabel'))}</th></tr></thead>
+        <tbody>${page2.cyberware
+          .map(
+            (cw) =>
+              `<tr><td><strong>${escapeHtml(cw.name)}</strong>${cw.notes ? `<div class="paper-cp-sub">${escapeHtml(cw.notes)}</div>` : ''}</td><td>${escapeHtml(cw.slot)}</td><td>-${escapeHtml(String(cw.humanityLoss))}</td></tr>`,
+          )
+          .join('')}</tbody>
+      </table>`
+    : `<div class="paper-empty">${escapeHtml(t('cyberpunk.cyberware.empty'))}</div>`;
+
+  const injuriesHtml = page2.criticalInjuries.length
+    ? page2.criticalInjuries
+        .map(
+          (inj) =>
+            `<div class="paper-structured-item paper-cp-injury" data-treated="${inj.treated ? 'true' : 'false'}">
+              <div class="paper-track-head"><strong>${escapeHtml(inj.name)}</strong><span class="paper-cp-badge${inj.treated ? '' : ' paper-cp-badge--alert'}">${escapeHtml(inj.statusLabel)}</span></div>
+              ${inj.effect ? `<div class="paper-cp-sub">${escapeHtml(inj.effect)}</div>` : ''}
+            </div>`,
+        )
+        .join('')
+    : `<div class="paper-empty">${escapeHtml(t('cyberpunk.combat.critInjuriesEmpty'))}</div>`;
+
+  const equipmentHtml = page2.equipment.length
+    ? `<div class="paper-sec-rule">// ${escapeHtml(labels.equipment)}</div><div class="paper-card">${page2.equipment.map(renderFieldItemHtml).join('')}</div>`
+    : '';
+  const notesHtml = page2.notes.length
+    ? `<div class="paper-sec-rule">// ${escapeHtml(labels.biographyNotes)}</div>${page2.notes
+        .map((n) => `<div class="paper-note-box"><strong>${escapeHtml(n.label)}: </strong>${escapeHtml(n.value)}</div>`)
+        .join('')}`
+    : '';
+  const extraCardsHtml = page2.extraCards.length
+    ? `<div class="paper-sec-rule">// ${escapeHtml(labels.extraSections)}</div><div class="paper-generic-grid">${page2.extraCards.map(renderExtraCardHtml).join('')}</div>`
+    : '';
+
+  return `
+  <article class="paper-page paper-layout--cyberpunk" data-paper-page="1" data-system-name="${escapeHtml(model.systemName)}">
+    <div>
+      ${renderPageHeaderHtml(model, 1)}
+      <div class="paper-cp-dossier-tag">${escapeHtml(page1.headerTag)}</div>
+      <div class="paper-cp-banner">
+        <div><div class="paper-id-k">${escapeHtml(cpLabels.name)}</div><div class="paper-id-v">${escapeHtml(id.characterName)}</div></div>
+        <div><div class="paper-id-k">${escapeHtml(cpLabels.role)}</div><div class="paper-id-v">${escapeHtml(id.role || '—')}</div></div>
+        <div><div class="paper-id-k">${escapeHtml(cpLabels.handle)}</div><div class="paper-id-v">${escapeHtml(id.handle || '—')}</div></div>
+        <div>
+          <div class="paper-id-k">${escapeHtml(cpLabels.hp)}</div>
+          <div class="paper-id-v">${escapeHtml(id.hp.summary)} <span class="paper-cp-badge${id.woundState.status !== 'healthy' ? ' paper-cp-badge--alert' : ''}" data-wound-status="${escapeHtml(id.woundState.status)}">${escapeHtml(id.woundState.label)}</span></div>
+        </div>
+        <div>
+          <div class="paper-id-k">${escapeHtml(t('cyberpunk.cyberware.humanityLabel'))}</div>
+          <div class="paper-id-v">${escapeHtml(id.humanity.summary)} · ${escapeHtml(t('cyberpunk.cyberware.effectiveEmpLabel'))}: ${escapeHtml(String(id.humanity.effectiveEmp))}/${escapeHtml(String(id.humanity.baseEmp))}${
+            id.humanity.cyberpsychosisRisk
+              ? ` <span class="paper-cp-badge paper-cp-badge--alert">${escapeHtml(t('cyberpunk.cyberware.cyberpsychosisRisk'))}</span>`
+              : ''
+          }</div>
+        </div>
+      </div>
+      <div class="paper-sec-rule">// ${escapeHtml(labels.attributes)}</div>
+      <div class="paper-cp-stats-grid">${statsHtml}</div>
+      <div class="paper-sec-rule">// ${escapeHtml(t('cyberpunk.combat.armorHeading'))}</div>
+      <div class="paper-cp-armor-grid">
+        <div class="paper-cp-armor-box"><span class="paper-id-k">${escapeHtml(page1.armor.head.label)}</span><strong>${escapeHtml(page1.armor.head.summary)}</strong></div>
+        <div class="paper-cp-armor-box"><span class="paper-id-k">${escapeHtml(page1.armor.body.label)}</span><strong>${escapeHtml(page1.armor.body.summary)}</strong></div>
+      </div>
+      <div class="paper-sec-rule">// ${escapeHtml(t('cyberpunk.weapons.heading'))}</div>
+      <div class="paper-card">${weaponsHtml}</div>
+    </div>
+    <div>
+      <div class="paper-sec-rule">// ${escapeHtml(labels.skills)}</div>
+      <div class="paper-cols-2">${skillsHtml}</div>
+    </div>
+  </article>
+  <article class="paper-page paper-layout--cyberpunk" data-paper-page="2">
+    ${renderPageHeaderHtml(model, 2)}
+    <div class="paper-cols-2">
+      <div>
+        <div class="paper-sec-rule">// ${escapeHtml(t('cyberpunk.cyberware.heading'))}</div>
+        <div class="paper-xp-row">
+          <span>${escapeHtml(t('cyberpunk.cyberware.humanityLabel'))}: ${escapeHtml(id.humanity.summary)}</span>
+          <span>${escapeHtml(t('cyberpunk.cyberware.effectiveEmpLabel'))}: ${escapeHtml(String(id.humanity.effectiveEmp))}</span>
+          <span>-${escapeHtml(String(id.humanity.totalLoss))} ${escapeHtml(t('cyberpunk.cyberware.humanityLossLabel'))}</span>
+        </div>
+        <div class="paper-card">${cyberwareHtml}</div>
+      </div>
+      <div>
+        <div class="paper-sec-rule">// ${escapeHtml(t('cyberpunk.combat.critInjuriesHeading'))}</div>
+        <div class="paper-card">${injuriesHtml}</div>
+      </div>
+    </div>
+    ${equipmentHtml}
+    ${notesHtml}
+    ${renderXpSectionHtml(page2.xpSummary, labels)}
+    ${extraCardsHtml}
+    ${renderRollLogsHtml(model)}
+  </article>`;
+}
+
 function renderGenericPagesHtml(model: PaperSheetModel): string {
   const pages = model.generic?.pages ?? [];
   return pages
@@ -724,6 +856,15 @@ const STANDALONE_PAPER_CSS = `
     max-height: none;
     overflow: visible;
   }
+  .paper-layout--cyberpunk[data-paper-page="1"] {
+    min-height: 279mm;
+    height: auto;
+    max-height: none;
+    overflow: visible;
+  }
+  .paper-layout--cyberpunk:not([data-paper-page="1"]) {
+    min-height: 279mm;
+  }
   .paper-layout--wod-v5, .paper-layout--wod-v20 {
     border: 2px solid #5B0F18;
     outline: 1px solid #0B0B0B;
@@ -739,7 +880,15 @@ const STANDALONE_PAPER_CSS = `
     background-repeat: no-repeat;
   }
   .paper-layout--generic { border: 1.5px solid #0B0B0B; }
-  .paper-block, .paper-card, .paper-structured-item, .paper-disc-box, .paper-ability-medallion, .paper-table tr {
+  .paper-layout--cyberpunk {
+    page: cyberpunk;
+    border: 1.5px solid #0B0B0B;
+    border-radius: 4px;
+    background: #FFFFFF;
+    color: #0B0B0B;
+  }
+  .paper-block, .paper-card, .paper-structured-item, .paper-disc-box, .paper-ability-medallion, .paper-table tr,
+  .paper-cp-banner, .paper-cp-stat-box, .paper-cp-armor-box, .paper-cp-injury {
     break-inside: avoid; page-break-inside: avoid;
   }
   .paper-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding-bottom: 3.5px; margin-bottom: 3.5px; border-bottom: 1.5px solid #0B0B0B; }
@@ -753,9 +902,12 @@ const STANDALONE_PAPER_CSS = `
   .paper-dnd-ornament { color: #0B0B0B; }
   .paper-sec-rule { display: flex; align-items: center; gap: 7px; margin: 4.5px 0 3px; font-family: Georgia, 'Times New Roman', serif; font-size: 9.6pt; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #5B0F18; }
   .paper-sec-rule::before, .paper-sec-rule::after { content: ''; flex: 1; height: 1px; background: #5B0F18; }
-  .paper-layout--dnd5e .paper-sec-rule, .paper-layout--generic .paper-sec-rule { color: #0B0B0B; }
+  .paper-layout--dnd5e .paper-sec-rule, .paper-layout--generic .paper-sec-rule, .paper-layout--cyberpunk .paper-sec-rule { color: #0B0B0B; }
+  .paper-layout--cyberpunk .paper-editorial-title,
+  .paper-layout--cyberpunk .paper-sec-rule { font-family: 'JetBrains Mono', monospace; }
   .paper-layout--dnd5e .paper-sec-rule::before, .paper-layout--dnd5e .paper-sec-rule::after,
-  .paper-layout--generic .paper-sec-rule::before, .paper-layout--generic .paper-sec-rule::after { background: #0B0B0B; }
+  .paper-layout--generic .paper-sec-rule::before, .paper-layout--generic .paper-sec-rule::after,
+  .paper-layout--cyberpunk .paper-sec-rule::before, .paper-layout--cyberpunk .paper-sec-rule::after { background: #0B0B0B; }
   .paper-id-grid-3x3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5px 10px; margin-bottom: 3.5px; }
   .paper-id-cell { display: flex; align-items: baseline; gap: 5px; border-bottom: 1px solid #2B2522; padding: 1.5px 1px; min-width: 0; }
   .paper-id-k { font-family: 'JetBrains Mono', monospace; font-size: 7.1pt; font-weight: 700; color: #3D332D; text-transform: uppercase; white-space: nowrap; flex-shrink: 0; }
@@ -841,7 +993,99 @@ const STANDALONE_PAPER_CSS = `
   .paper-card.span-2 { grid-column: span 2; }
   .paper-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; border-bottom: 1px solid #0B0B0B; padding-bottom: 2.5px; margin-bottom: 3.5px; }
   .paper-card-tag { font-family: 'JetBrains Mono', monospace; font-size: 7.4pt; font-weight: 700; color: #5B0F18; }
-  .paper-layout--generic .paper-card-tag, .paper-layout--dnd5e .paper-card-tag { color: #0B0B0B; }
+  .paper-layout--generic .paper-card-tag, .paper-layout--dnd5e .paper-card-tag, .paper-layout--cyberpunk .paper-card-tag { color: #0B0B0B; }
+  .paper-layout--cyberpunk .paper-dot.filled { color: #0B0B0B; }
+  .paper-layout--cyberpunk .paper-card,
+  .paper-layout--cyberpunk .paper-col-box,
+  .paper-layout--cyberpunk .paper-xp-row,
+  .paper-layout--cyberpunk .paper-structured-item,
+  .paper-layout--cyberpunk .paper-note-box {
+    border: 1.5px solid #0B0B0B;
+    border-radius: 4px;
+    background: #FFFFFF;
+  }
+  .paper-cp-dossier-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 7.4pt;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #0B0B0B;
+    margin-bottom: 3.5px;
+  }
+  .paper-cp-banner {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr 1fr 1.2fr 1.6fr;
+    gap: 6px;
+    border: 1.5px solid #0B0B0B;
+    border-radius: 4px;
+    padding: 4.5px 6px;
+    margin-bottom: 4.5px;
+    background: #FFFFFF;
+  }
+  .paper-cp-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    margin-bottom: 4.5px;
+  }
+  .paper-cp-stat-box {
+    border: 1.5px solid #0B0B0B;
+    border-radius: 4px;
+    padding: 3px 5px;
+    background: #FFFFFF;
+    text-align: center;
+  }
+  .paper-cp-stat-val {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5pt;
+    font-weight: 800;
+    color: #0B0B0B;
+  }
+  .paper-cp-armor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5.5px;
+    margin-bottom: 4.5px;
+  }
+  .paper-cp-armor-box {
+    border: 1.5px solid #0B0B0B;
+    border-radius: 4px;
+    padding: 3.5px 6px;
+    background: #FFFFFF;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8.5pt;
+  }
+  .paper-cp-badge {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 6.6pt;
+    font-weight: 800;
+    padding: 0.5px 4px;
+    border: 1px solid #0B0B0B;
+    border-radius: 4px;
+    background: #FFFFFF;
+    color: #0B0B0B;
+    text-transform: uppercase;
+  }
+  .paper-cp-badge--alert {
+    background: #0B0B0B;
+    color: #FFFFFF;
+  }
+  .paper-cp-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 6.9pt;
+    color: #3D332D;
+    overflow-wrap: anywhere;
+  }
+  .paper-empty {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 7.5pt;
+    color: #3D332D;
+    padding: 2px 0;
+  }
   .paper-card-title { font-family: 'Barlow Condensed', sans-serif; font-size: 10.6pt; font-weight: 800; text-transform: uppercase; }
   .paper-structured-item { border: 1px solid #BBB; padding: 3px 5px; margin-bottom: 3px; }
   .paper-note-box { border: 1px solid #999; padding: 4px 5.5px; font-size: 8.3pt; white-space: pre-wrap; margin-bottom: 4px; overflow-wrap: anywhere; }
@@ -861,7 +1105,8 @@ const STANDALONE_PAPER_CSS = `
     border: 1px solid #0B0B0B !important;
     background-image: none !important;
   }
-  .paper-print-root[data-print-style="classic-bw"] .paper-layout--generic {
+  .paper-print-root[data-print-style="classic-bw"] .paper-layout--generic,
+  .paper-print-root[data-print-style="classic-bw"] .paper-layout--cyberpunk {
     border: 1px solid #0B0B0B !important;
   }
   .paper-print-root[data-print-style="classic-bw"] .paper-header {
@@ -912,7 +1157,8 @@ const STANDALONE_PAPER_CSS = `
   .paper-print-root[data-print-style="classic-bw"] .paper-xp-row {
     background: #FFFFFF !important;
   }
-  .paper-print-root[data-print-style="classic-bw"] .paper-badge {
+  .paper-print-root[data-print-style="classic-bw"] .paper-badge,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-badge--alert {
     background: #FFFFFF !important;
     color: #0B0B0B !important;
     border: 1px solid #0B0B0B !important;
@@ -957,7 +1203,10 @@ const STANDALONE_PAPER_CSS = `
   .paper-print-root[data-print-style="classic-bw"] .paper-structured-item {
     border: 1px solid #0B0B0B !important;
   }
-  .paper-print-root[data-print-style="classic-bw"] .paper-dnd-banner {
+  .paper-print-root[data-print-style="classic-bw"] .paper-dnd-banner,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-banner,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-stat-box,
+  .paper-print-root[data-print-style="classic-bw"] .paper-cp-armor-box {
     border: 1px solid #0B0B0B !important;
   }
   .paper-print-root[data-print-style="classic-bw"] .paper-ability-medallion {
@@ -981,8 +1230,10 @@ const STANDALONE_PAPER_CSS = `
   .paper-print-root[data-print-style="minimal"] .paper-layout--wod-v5,
   .paper-print-root[data-print-style="minimal"] .paper-layout--wod-v20,
   .paper-print-root[data-print-style="minimal"] .paper-layout--dnd5e,
-  .paper-print-root[data-print-style="minimal"] .paper-layout--generic {
+  .paper-print-root[data-print-style="minimal"] .paper-layout--generic,
+  .paper-print-root[data-print-style="minimal"] .paper-layout--cyberpunk {
     border: none !important;
+    border-radius: 0 !important;
     outline: none !important;
     clip-path: none !important;
     background-image: none !important;
@@ -1026,7 +1277,9 @@ const STANDALONE_PAPER_CSS = `
   .paper-print-root[data-print-style="minimal"] .paper-link {
     color: #0B0B0B !important;
   }
-  .paper-print-root[data-print-style="minimal"] .paper-badge {
+  .paper-print-root[data-print-style="minimal"] .paper-badge,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-badge,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-badge--alert {
     background: #FFFFFF !important;
     color: #0B0B0B !important;
     border: 0.75px solid #0B0B0B !important;
@@ -1072,7 +1325,10 @@ const STANDALONE_PAPER_CSS = `
   .paper-print-root[data-print-style="minimal"] .paper-structured-item {
     border: 0.75px solid #0B0B0B !important;
   }
-  .paper-print-root[data-print-style="minimal"] .paper-dnd-banner {
+  .paper-print-root[data-print-style="minimal"] .paper-dnd-banner,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-banner,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-stat-box,
+  .paper-print-root[data-print-style="minimal"] .paper-cp-armor-box {
     border: 0.75px solid #0B0B0B !important;
     background: #FFFFFF !important;
   }
@@ -1115,6 +1371,7 @@ const STANDALONE_PAPER_CSS = `
   }
 
   @page { size: A4 portrait; margin: 7mm; }
+  @page cyberpunk { size: A4 portrait; margin: 8mm; }
   @media print {
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     body { background: #FFFFFF !important; padding: 0 !important; display: block !important; }
@@ -1146,6 +1403,15 @@ const STANDALONE_PAPER_CSS = `
       max-height: none !important;
       overflow: visible !important;
     }
+    .paper-layout--cyberpunk[data-paper-page="1"] {
+      min-height: 279mm !important;
+      height: auto !important;
+      max-height: none !important;
+      overflow: visible !important;
+    }
+    .paper-layout--cyberpunk:not([data-paper-page="1"]) {
+      min-height: 279mm !important;
+    }
     .paper-page:last-child { break-after: auto; page-break-after: auto; }
   }
 `;
@@ -1171,6 +1437,8 @@ export function generateSingleFilePureHtml(
     pagesHtml = renderWodV20PagesHtml(model, model.wodV20);
   } else if (model.layout === 'dnd5e' && model.dnd5e) {
     pagesHtml = renderDnd5ePagesHtml(model, model.dnd5e);
+  } else if (model.layout === 'cyberpunk' && model.cyberpunk) {
+    pagesHtml = renderCyberpunkPagesHtml(model, model.cyberpunk);
   } else {
     pagesHtml = renderGenericPagesHtml(model);
   }
