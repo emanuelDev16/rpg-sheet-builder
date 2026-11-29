@@ -18,5 +18,6 @@ export const dnd5eAdapter: SystemAdapter = {
   }),
   paperLayout: 'dnd5e',
   i18nNamespace: 'dnd5e',
+  loadCatalog: () => import('../catalogs/dnd5e').then((m) => m.buildDnd5eCatalog()),
   migrateSheet: (sheet) => migrateLegacyDnd5eSheet(migrateLegacySheetMetadata(sheet)),
 };

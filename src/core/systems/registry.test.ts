@@ -253,3 +253,24 @@ test('loadCatalog is optional, absent on defaultAdapter, and resolves lazily on 
     unregisterSystemAdapter('catalog-test-sys');
   }
 });
+
+test('dnd5eAdapter exposes lazy loadCatalog returning spells, 12 class features, 9 racial traits, and Grappler feat', async () => {
+  const adapter = getSystemAdapter(createDnd5ePreset());
+  assert.equal(typeof adapter.loadCatalog, 'function');
+  const catalog = await adapter.loadCatalog!();
+  assert.equal(catalog.systemId, 'dnd5e');
+  assert.deepEqual(catalog.sections.map((s) => s.id), ['spells', 'class_features', 'traits_feats']);
+  assert.equal(catalog.sections[0]?.items.length, 319);
+
+  const classIds = new Set(catalog.sections[1]?.items.map((i) => i.meta?.classId));
+  assert.equal(classIds.size, 12);
+
+  const traitsAndFeats = catalog.sections[2]?.items ?? [];
+  const races = new Set(
+    traitsAndFeats
+      .filter((i) => i.meta?.kind === 'racial_trait')
+      .map((i) => i.meta?.race),
+  );
+  assert.equal(races.size, 9);
+  assert.ok(traitsAndFeats.some((i) => i.id === 'feat-grappler' && i.meta?.kind === 'feat'));
+});
