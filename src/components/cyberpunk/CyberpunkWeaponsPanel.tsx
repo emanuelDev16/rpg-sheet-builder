@@ -1,13 +1,16 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { Crosshair, RotateCcw, Trash2 } from 'lucide-react';
 import type { CyberpunkState } from '../../core/cyberpunkRules';
-import type { AppTranslations } from '../../core/i18n';
+import type { AppLanguage, AppTranslations } from '../../core/i18n';
+import type { SystemCatalog } from '../../core/systems/catalogTypes';
 import type { UseCyberpunkHandlersResult } from '../../hooks/useCyberpunkHandlers';
+import { buildCyberpunkExistingKeys, CyberpunkCatalogTrigger } from './CyberpunkCatalogTrigger';
 
 export interface CyberpunkWeaponsPanelProps
   extends Pick<UseCyberpunkHandlersResult, 'handleFireWeapon' | 'handleReloadWeapon' | 'handleAddWeapon' | 'handleRemoveWeapon'> {
   cyberpunkState: CyberpunkState;
-  t: Pick<AppTranslations, 't'>;
+  t: Pick<AppTranslations, 't'> & { language?: AppLanguage };
+  loadCatalog?: () => Promise<SystemCatalog>;
 }
 
 const isImeComposing = (e: React.KeyboardEvent): boolean => e.nativeEvent.isComposing || e.keyCode === 229;
@@ -17,7 +20,7 @@ const parseIntOr = (v: string, fallback: number): number => {
 };
 
 export const CyberpunkWeaponsPanel: React.FC<CyberpunkWeaponsPanelProps> = ({
-  cyberpunkState, t, handleFireWeapon, handleReloadWeapon, handleAddWeapon, handleRemoveWeapon,
+  cyberpunkState, t, loadCatalog, handleFireWeapon, handleReloadWeapon, handleAddWeapon, handleRemoveWeapon,
 }) => {
   const uid = useId();
   const [name, setName] = useState('');
@@ -25,7 +28,10 @@ export const CyberpunkWeaponsPanel: React.FC<CyberpunkWeaponsPanelProps> = ({
   const [rof, setRof] = useState('1');
   const [ammoMax, setAmmoMax] = useState('8');
 
-  const canAdd = name.trim().length > 0 && cyberpunkState.weapons.length < 20;
+  const lang: AppLanguage = t.language ?? 'pt-BR';
+  const atWeaponCap = cyberpunkState.weapons.length >= 20;
+  const existingKeys = useMemo(() => buildCyberpunkExistingKeys(cyberpunkState.weapons), [cyberpunkState.weapons]);
+  const canAdd = name.trim().length > 0 && !atWeaponCap;
   const submitAdd = () => {
     if (!canAdd) return;
     const clampedRof = Math.min(4, Math.max(1, parseIntOr(rof, 1)));
@@ -51,11 +57,22 @@ export const CyberpunkWeaponsPanel: React.FC<CyberpunkWeaponsPanelProps> = ({
 
   return (
     <div className="cp-panel flex flex-col gap-3" data-testid="cyberpunk-weapons-panel">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-tech text-[11px] font-extrabold uppercase text-[var(--ink-primary)] inline-flex items-center gap-1.5">
           <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />
           {t.t('cyberpunk.weapons.heading')}
         </span>
+        {loadCatalog && (
+          <CyberpunkCatalogTrigger
+            sectionId="weapons"
+            lang={lang}
+            loadCatalog={loadCatalog}
+            existingItemKeys={existingKeys}
+            t={t}
+            disabled={atWeaponCap}
+            onSelectWeapon={(payload) => { if (!atWeaponCap) handleAddWeapon(payload); }}
+          />
+        )}
       </div>
 
       {cyberpunkState.weapons.length === 0 ? (

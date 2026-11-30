@@ -64,6 +64,7 @@ import { FieldPrimitive } from './FieldPrimitives';
 import { isFullWidthBentoCard } from '../utils/bentoLayout';
 import { getSystemAdapter } from '../core/systems/registry';
 import type { SystemAdapter } from '../core/systems/types';
+import type { SystemCatalog } from '../core/systems/catalogTypes';
 import type { CyberpunkState } from '../core/cyberpunkRules';
 import type { UseCyberpunkHandlersResult } from '../hooks/useCyberpunkHandlers';
 
@@ -117,7 +118,11 @@ const DND5E_PANELS: Record<string, Dnd5ePanelRenderer> = {
   card_arcano: (ctx, t) => <Dnd5eSpellSlotsPanel dnd5eState={ctx.state} abilityScores={ctx.abilityScores} t={t} onChangeSpellAbility={ctx.onChangeSpellAbility} onAdjustSlotMax={ctx.onAdjustSlotMax} onToggleSlotUsed={ctx.onToggleSlotUsed} onRollSpellAttack={ctx.onRollCheck} />,
 };
 
-type CyberpunkPanelRenderer = (ctx: CyberpunkCardContext, t: AppTranslations['cards']) => React.ReactNode;
+type CyberpunkPanelRenderer = (
+  ctx: CyberpunkCardContext,
+  t: AppTranslations['cards'],
+  loadCatalog?: () => Promise<SystemCatalog>,
+) => React.ReactNode;
 
 const renderCyberpunkCombat: CyberpunkPanelRenderer = (ctx, t) => (
   <CyberpunkCombatPanel
@@ -133,20 +138,22 @@ const renderCyberpunkCombat: CyberpunkPanelRenderer = (ctx, t) => (
     handleExplodingD10Roll={ctx.handleExplodingD10Roll}
   />
 );
-const renderCyberpunkWeapons: CyberpunkPanelRenderer = (ctx, t) => (
+const renderCyberpunkWeapons: CyberpunkPanelRenderer = (ctx, t, loadCatalog) => (
   <CyberpunkWeaponsPanel
     cyberpunkState={ctx.state}
     t={t}
+    loadCatalog={loadCatalog}
     handleFireWeapon={ctx.handleFireWeapon}
     handleReloadWeapon={ctx.handleReloadWeapon}
     handleAddWeapon={ctx.handleAddWeapon}
     handleRemoveWeapon={ctx.handleRemoveWeapon}
   />
 );
-const renderCyberpunkCyberware: CyberpunkPanelRenderer = (ctx, t) => (
+const renderCyberpunkCyberware: CyberpunkPanelRenderer = (ctx, t, loadCatalog) => (
   <CyberpunkCyberwarePanel
     cyberpunkState={ctx.state}
     t={t}
+    loadCatalog={loadCatalog}
     handleAddCyberware={ctx.handleAddCyberware}
     handleUpdateCyberware={ctx.handleUpdateCyberware}
     handleRemoveCyberware={ctx.handleRemoveCyberware}
@@ -889,6 +896,22 @@ export const BentoCard: React.FC<BentoCardProps> = ({
     setComposerOpen(false);
   };
 
+  const handleAddCyberpunkGearRow = (fieldId: string, row: RepeatableRow) => {
+    const target = card.fields.find((f) => f.id === fieldId && f.kind === 'repeatable');
+    if (!target) return;
+    const incomingNorm = normalizeCatalogText(typeof row.col1 === 'string' ? row.col1 : '');
+    const rows = target.rows ?? [];
+    const duplicate = rows.some(
+      (r) =>
+        r.id === row.id ||
+        (incomingNorm.length > 0 && typeof r.col1 === 'string' && normalizeCatalogText(r.col1) === incomingNorm),
+    );
+    if (duplicate) return;
+    onUpdateCard(card.id, {
+      fields: card.fields.map((f) => (f.id === fieldId ? { ...f, rows: [...rows, row] } : f)),
+    });
+  };
+
   const renderFieldEntry = (field: SheetField, compactDots = false) => {
     if (consumedRollIds.has(field.id)) {
       return null;
@@ -1063,6 +1086,7 @@ export const BentoCard: React.FC<BentoCardProps> = ({
           dnd5eSlots={dnd5eContext?.state.spellcasting.slots}
           onCastDnd5eGrimoireItem={onCastDnd5eGrimoireItem}
           onAddDnd5eGrimoireRow={onAddDnd5eGrimoireRow}
+          onAddCyberpunkGearRow={adapter.id === 'cyberpunk' ? handleAddCyberpunkGearRow : undefined}
         />
 
         {showV20BloodAfterWillpower && bloodPool && (
@@ -1412,7 +1436,7 @@ export const BentoCard: React.FC<BentoCardProps> = ({
 
         {cyberpunkPanel && cyberpunkContext && (
           <Suspense fallback={<LazyCardPanelFallback label={t.t('app.loadingWorkspace')} />}>
-            {cyberpunkPanel(cyberpunkContext, t)}
+            {cyberpunkPanel(cyberpunkContext, t, adapter.loadCatalog)}
           </Suspense>
         )}
 

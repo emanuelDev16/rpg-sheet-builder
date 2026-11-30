@@ -47,6 +47,7 @@ import {
 import { resolveWodDotRatingConfig } from '../utils/dotRating';
 import { AnimatedCounter } from './AnimatedCounter';
 import { Dnd5eGrimoireRowTrigger, Dnd5eGrimoireTrigger } from './dnd5e/Dnd5eGrimoireTrigger';
+import { buildCyberpunkExistingKeys, CyberpunkCatalogTrigger } from './cyberpunk/CyberpunkCatalogTrigger';
 import { DotRating } from './DotRating';
 
 const V5_POWER_LEVEL_BY_ID = new Map<string, number>();
@@ -573,6 +574,7 @@ interface FieldPrimitiveProps {
   dnd5eSlots?: readonly Dnd5eSpellSlotEntry[];
   onCastDnd5eGrimoireItem?: (row: RepeatableRow) => void;
   onAddDnd5eGrimoireRow?: (fieldId: string, row: RepeatableRow) => void;
+  onAddCyberpunkGearRow?: (fieldId: string, row: RepeatableRow) => void;
 }
 
 const DEFAULT_CARDS_T = getTranslations('pt-BR').cards;
@@ -626,6 +628,7 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
   dnd5eSlots,
   onCastDnd5eGrimoireItem,
   onAddDnd5eGrimoireRow,
+  onAddCyberpunkGearRow,
 }) => {
   const [v5RawSupDamage, setV5RawSupDamage] = useState(2);
   const inputId = `field_${field.id}`;
@@ -2162,6 +2165,13 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
         (card?.id === 'card_grimorio' ||
           field.id === 'f_lista_magias' ||
           field.key.trim().toLowerCase() === 'spells');
+      const isCyberpunkProgramsGearField =
+        adapter?.id === 'cyberpunk' &&
+        field.col2Type !== 'number' &&
+        (card?.id === 'card_grimorio' ||
+          card?.id === 'card_cyberpunk_programs' ||
+          field.id === 'f_lista_magias' ||
+          ['grimorio', 'programs', 'programs_gear', 'gear'].includes(field.key.trim().toLowerCase()));
       const hasDnd5eGrimoireTrigger =
         mode === 'jogo' && isDnd5eGrimoireField && Boolean(onCastDnd5eGrimoireItem);
       const hasActionCol = hasAnyPowerTrigger || hasDnd5eGrimoireTrigger;
@@ -2368,6 +2378,18 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                 t={t}
                 onAddCatalogRow={onAddDnd5eGrimoireRow}
                 onAddManualRow={onAddRow}
+              />
+            )}
+            {isCyberpunkProgramsGearField && adapter?.loadCatalog && onAddCyberpunkGearRow && (
+              <CyberpunkCatalogTrigger
+                sectionId="programs_gear"
+                lang={lang}
+                loadCatalog={adapter.loadCatalog}
+                existingItemKeys={buildCyberpunkExistingKeys(rows)}
+                existingRowIds={new Set(rows.map((r) => r.id))}
+                t={t}
+                onSelectGearRow={(row) => onAddCyberpunkGearRow(field.id, row)}
+                onAddCustom={() => onAddRow(field.id)}
               />
             )}
           </div>

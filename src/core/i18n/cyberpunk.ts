@@ -59,6 +59,10 @@ export const CYBERPUNK_PT_BR = {
   'cyberpunk.cyberware.removeAria': 'Remover implante {{name}}',
   'cyberpunk.cyberware.totalLossSummary': 'PERDA TOTAL: -{{loss}} HUM',
   'cyberpunk.cyberware.empty': 'Nenhum implante instalado.',
+  'cyberpunk.catalog.openBtn': '+ CATÁLOGO',
+  'cyberpunk.catalog.weaponsModalTitle': 'CATÁLOGO · ARSENAL & ARMAS',
+  'cyberpunk.catalog.cyberwareModalTitle': 'CATÁLOGO · CYBERWARE',
+  'cyberpunk.catalog.gearModalTitle': 'CATÁLOGO · PROGRAMAS & EQUIPAMENTOS',
 } as const;
 
 export type CyberpunkTranslationKey = keyof typeof CYBERPUNK_PT_BR;
@@ -123,6 +127,10 @@ export const CYBERPUNK_EN: Record<CyberpunkTranslationKey, string> = {
   'cyberpunk.cyberware.removeAria': 'Remove implant {{name}}',
   'cyberpunk.cyberware.totalLossSummary': 'TOTAL LOSS: -{{loss}} HUM',
   'cyberpunk.cyberware.empty': 'No cyberware installed.',
+  'cyberpunk.catalog.openBtn': '+ CATALOG',
+  'cyberpunk.catalog.weaponsModalTitle': 'CATALOG · ARSENAL & WEAPONS',
+  'cyberpunk.catalog.cyberwareModalTitle': 'CATALOG · CYBERWARE',
+  'cyberpunk.catalog.gearModalTitle': 'CATALOG · PROGRAMS & GEAR',
 };
 
 export const CYBERPUNK_ES: Record<CyberpunkTranslationKey, string> = {
@@ -185,4 +193,8 @@ export const CYBERPUNK_ES: Record<CyberpunkTranslationKey, string> = {
   'cyberpunk.cyberware.removeAria': 'Quitar implante {{name}}',
   'cyberpunk.cyberware.totalLossSummary': 'PÉRDIDA TOTAL: -{{loss}} HUM',
   'cyberpunk.cyberware.empty': 'Sin cyberware instalado.',
+  'cyberpunk.catalog.openBtn': '+ CATÁLOGO',
+  'cyberpunk.catalog.weaponsModalTitle': 'CATÁLOGO · ARSENAL Y ARMAS',
+  'cyberpunk.catalog.cyberwareModalTitle': 'CATÁLOGO · CYBERWARE',
+  'cyberpunk.catalog.gearModalTitle': 'CATÁLOGO · PROGRAMAS Y EQUIPO',
 };
