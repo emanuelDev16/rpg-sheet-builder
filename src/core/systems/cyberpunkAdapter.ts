@@ -19,5 +19,6 @@ export const cyberpunkAdapter: SystemAdapter = {
   }),
   paperLayout: 'cyberpunk',
   i18nNamespace: 'cyberpunk',
+  loadCatalog: () => import('../catalogs/cyberpunk').then((m) => m.buildCyberpunkCatalog()),
   migrateSheet: (sheet) => migrateLegacyCyberpunkSheet(migrateLegacySheetMetadata(sheet)),
 };

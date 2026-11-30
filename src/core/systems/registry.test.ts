@@ -274,3 +274,12 @@ test('dnd5eAdapter exposes lazy loadCatalog returning spells, 12 class features,
   assert.equal(races.size, 9);
   assert.ok(traitsAndFeats.some((i) => i.id === 'feat-grappler' && i.meta?.kind === 'feat'));
 });
+
+test('cyberpunkAdapter exposes lazy loadCatalog returning 3 IP-safe sections', async () => {
+  const adapter = getSystemAdapter(createCyberpunkPreset());
+  assert.equal(typeof adapter.loadCatalog, 'function');
+  const catalog = await adapter.loadCatalog!();
+  assert.equal(catalog.systemId, 'cyberpunk');
+  assert.deepEqual(catalog.sections.map((s) => s.id), ['cyberware', 'weapons', 'programs_gear']);
+  assert.deepEqual(catalog.sections.map((s) => s.items.length), [20, 18, 18]);
+});
