@@ -3123,7 +3123,8 @@ div:has(> [data-testid="home-rules-drawer"]) {
 /* ============================================================================
    D&D 5E GRIMOIRE TRIGGERS (Tri-tema: light / dark / eink + forced-colors)
    ============================================================================ */
-.dnd5e-grimoire-catalog-btn {
+.dnd5e-grimoire-catalog-btn,
+.cp-catalog-trigger-btn {
   font-family: var(--font-mono);
   min-height: 36px;
   display: inline-flex;
@@ -3142,8 +3143,18 @@ div:has(> [data-testid="home-rules-drawer"]) {
   cursor: pointer;
 }
 
-.dnd5e-grimoire-catalog-btn:hover {
+.dnd5e-grimoire-catalog-btn:hover,
+.cp-catalog-trigger-btn:hover {
   background-color: var(--accent-hover);
+}
+
+.cp-catalog-trigger-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cp-catalog-trigger-btn[aria-disabled="true"]:hover {
+  background-color: var(--accent-primary);
 }
 
 .dnd5e-grimoire-trigger-btn {
@@ -3186,12 +3197,14 @@ div:has(> [data-testid="home-rules-drawer"]) {
 }
 
 .dnd5e-grimoire-catalog-btn:focus-visible,
+.cp-catalog-trigger-btn:focus-visible,
 .dnd5e-grimoire-trigger-btn:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
 
 [data-theme="eink"] .dnd5e-grimoire-catalog-btn,
+[data-theme="eink"] .cp-catalog-trigger-btn,
 [data-theme="eink"] .dnd5e-grimoire-trigger-btn,
 [data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-trait,
 [data-theme="eink"] .dnd5e-grimoire-trigger-btn.is-empty {
@@ -3202,6 +3215,7 @@ div:has(> [data-testid="home-rules-drawer"]) {
 }
 
 [data-theme="eink"] .dnd5e-grimoire-catalog-btn,
+[data-theme="eink"] .cp-catalog-trigger-btn,
 [data-theme="eink"] .dnd5e-grimoire-trigger-btn {
   background-color: var(--ink-primary);
   color: var(--bg-card);
@@ -3217,10 +3231,12 @@ div:has(> [data-testid="home-rules-drawer"]) {
 
 @media (forced-colors: active) {
   .dnd5e-grimoire-catalog-btn,
+  .cp-catalog-trigger-btn,
   .dnd5e-grimoire-trigger-btn {
     border: 1px solid ButtonText !important;
   }
 
+  .cp-catalog-trigger-btn[aria-disabled="true"],
   .dnd5e-grimoire-trigger-btn.is-empty {
     color: GrayText !important;
     border-color: GrayText !important;

@@ -1,13 +1,16 @@
-import React, { useId, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { AlertTriangle, Cpu, Pencil, Trash2 } from 'lucide-react';
 import { recomputeCyberpunkHumanity, type CyberpunkCyberwareEntry, type CyberpunkState } from '../../core/cyberpunkRules';
-import type { AppTranslations } from '../../core/i18n';
+import type { AppLanguage, AppTranslations } from '../../core/i18n';
+import type { SystemCatalog } from '../../core/systems/catalogTypes';
 import type { UseCyberpunkHandlersResult } from '../../hooks/useCyberpunkHandlers';
+import { buildCyberpunkExistingKeys, CyberpunkCatalogTrigger } from './CyberpunkCatalogTrigger';
 
 export interface CyberpunkCyberwarePanelProps
   extends Pick<UseCyberpunkHandlersResult, 'handleAddCyberware' | 'handleUpdateCyberware' | 'handleRemoveCyberware'> {
   cyberpunkState: CyberpunkState;
-  t: Pick<AppTranslations, 't'>;
+  t: Pick<AppTranslations, 't'> & { language?: AppLanguage };
+  loadCatalog?: () => Promise<SystemCatalog>;
 }
 
 interface CyberwareDraft { name: string; slot: string; humanityLoss: string; notes: string; }
@@ -19,7 +22,7 @@ const clampHl = (v: string, fallback = 0): number => {
 };
 
 export const CyberpunkCyberwarePanel: React.FC<CyberpunkCyberwarePanelProps> = ({
-  cyberpunkState, t, handleAddCyberware, handleUpdateCyberware, handleRemoveCyberware,
+  cyberpunkState, t, loadCatalog, handleAddCyberware, handleUpdateCyberware, handleRemoveCyberware,
 }) => {
   const uid = useId();
   const [name, setName] = useState('');
@@ -29,9 +32,12 @@ export const CyberpunkCyberwarePanel: React.FC<CyberpunkCyberwarePanelProps> = (
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<CyberwareDraft>({ name: '', slot: '', humanityLoss: '0', notes: '' });
 
+  const lang: AppLanguage = t.language ?? 'pt-BR';
+  const atCap = cyberpunkState.cyberware.length >= 40;
+  const existingKeys = useMemo(() => buildCyberpunkExistingKeys(cyberpunkState.cyberware), [cyberpunkState.cyberware]);
   const summary = recomputeCyberpunkHumanity(cyberpunkState.humanity, cyberpunkState.cyberware);
   const humanityPct = summary.humanity.max > 0 ? Math.min(100, Math.max(0, Math.round((summary.humanity.current / summary.humanity.max) * 100))) : 0;
-  const canAdd = name.trim().length > 0 && cyberpunkState.cyberware.length < 40;
+  const canAdd = name.trim().length > 0 && !atCap;
   const canSaveEdit = draft.name.trim().length > 0;
 
   const submitAdd = () => {
@@ -64,9 +70,17 @@ export const CyberpunkCyberwarePanel: React.FC<CyberpunkCyberwarePanelProps> = (
           <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
           {t.t('cyberpunk.cyberware.heading')}
         </span>
-        <span data-testid="cp-humanity-total-loss" className="cp-badge px-2 py-0.5 text-[10px] font-mono-tech font-extrabold uppercase tabular-nums">
-          {t.t('cyberpunk.cyberware.totalLossSummary', { loss: summary.totalHumanityLoss })}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span data-testid="cp-humanity-total-loss" className="cp-badge px-2 py-0.5 text-[10px] font-mono-tech font-extrabold uppercase tabular-nums">
+            {t.t('cyberpunk.cyberware.totalLossSummary', { loss: summary.totalHumanityLoss })}
+          </span>
+          {loadCatalog && (
+            <CyberpunkCatalogTrigger
+              sectionId="cyberware" lang={lang} loadCatalog={loadCatalog} existingItemKeys={existingKeys}
+              t={t} disabled={atCap} onSelectCyberware={(payload) => { if (!atCap) handleAddCyberware(payload); }}
+            />
+          )}
+        </div>
       </div>
 
       <div className="cp-card p-2.5 flex flex-col gap-2">

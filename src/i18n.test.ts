@@ -232,6 +232,12 @@ describe('Strict i18n dictionary parity & fallback', () => {
     expect(translate('pt-BR', 'cyberpunk.cyberware.humanityLabel')).toBe('HUMANIDADE');
     expect(translate('es', 'cyberpunk.cyberware.effectiveEmpLabel')).toBe('EMP EFECTIVA');
     expect(translate('pt-BR', 'cyberpunk.cyberware.cyberpsychosisRisk')).toBe('RISCO DE CIBERPSICOSE');
+    expect(translate('pt-BR', 'cyberpunk.catalog.openBtn')).toBe('+ CATÁLOGO');
+    expect(translate('en', 'cyberpunk.catalog.openBtn')).toBe('+ CATALOG');
+    expect(translate('es', 'cyberpunk.catalog.openBtn')).toBe('+ CATÁLOGO');
+    expect(translate('pt-BR', 'cyberpunk.catalog.weaponsModalTitle')).toBe('CATÁLOGO · ARSENAL & ARMAS');
+    expect(translate('en', 'cyberpunk.catalog.cyberwareModalTitle')).toBe('CATALOG · CYBERWARE');
+    expect(translate('es', 'cyberpunk.catalog.gearModalTitle')).toBe('CATÁLOGO · PROGRAMAS Y EQUIPO');
     expect(
       translate('en', 'cyberpunk.combat.armorAblatedFlash', {
         location: 'HEAD',
