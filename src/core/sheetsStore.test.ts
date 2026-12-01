@@ -314,6 +314,233 @@ describe('SheetsStore IndexedDB persistence', () => {
 
     store.close();
   });
+
+  it('skips stale queued writes when cancelPending runs before writeChain executes', async () => {
+    const { store } = createIsolatedStore();
+    await store.initSheetsStore();
+
+    const sheetA: CharacterSheetState = {
+      ...createPresetBySystemId('wod'),
+      id: 'sheet_a',
+      characterName: 'Sheet A',
+    };
+    const sheetB: CharacterSheetState = {
+      ...createPresetBySystemId('wod'),
+      id: 'sheet_b',
+      characterName: 'Sheet B',
+    };
+    await store.saveSheet(sheetA);
+    await store.saveSheet(sheetB);
+
+    let releaseA!: () => void;
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const origSave = store.saveSheet.bind(store);
+    const saveSpy = vi.spyOn(store, 'saveSheet').mockImplementation(async (sheet) => {
+      if (sheet.id === 'sheet_a' && sheet.characterName === 'A_EDITED') {
+        await gateA;
+      }
+      return origSave(sheet);
+    });
+
+    const saver = createDebouncedSheetSaver({ store, debounceMs: 60_000 });
+    saver.scheduleSave({ ...sheetA, characterName: 'A_EDITED' });
+    const flushA = saver.flush('sheet_a');
+
+    saver.scheduleSave({ ...sheetB, characterName: 'GHOST_EDIT' });
+    const flushB = saver.flush('sheet_b');
+
+    await Promise.resolve();
+    saver.cancelPending('sheet_b');
+    await store.deleteSheet('sheet_b');
+
+    releaseA();
+    await Promise.all([flushA, flushB]);
+
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'sheet_a', characterName: 'A_EDITED' }));
+    expect(await store.getSheet('sheet_b')).toBeNull();
+
+    saver.dispose();
+    store.close();
+  });
+
+  it('cancelPendingAndAwait waits for active writeChain completion and swallows settled rejections', async () => {
+    const { store } = createIsolatedStore();
+    await store.initSheetsStore();
+
+    let releaseInFlight!: () => void;
+    const gateInFlight = new Promise<void>((resolve) => {
+      releaseInFlight = resolve;
+    });
+    let releaseFail!: () => void;
+    const gateFail = new Promise<void>((resolve) => {
+      releaseFail = resolve;
+    });
+
+    const origSave = store.saveSheet.bind(store);
+    const saveSpy = vi.spyOn(store, 'saveSheet').mockImplementation(async (sheet) => {
+      if (sheet.id === 'sheet_in_flight') {
+        await gateInFlight;
+      } else if (sheet.id === 'sheet_fail') {
+        await gateFail;
+        throw new Error('IDB abort');
+      }
+      return origSave(sheet);
+    });
+
+    const saver = createDebouncedSheetSaver({ store, debounceMs: 60_000 });
+    const base = createPresetBySystemId('wod');
+
+    saver.scheduleSave({ ...base, id: 'sheet_in_flight', characterName: 'In Flight' });
+    const inFlightFlush = saver.flush('sheet_in_flight');
+
+    saver.scheduleSave({ ...base, id: 'sheet_queued', characterName: 'Queued' });
+    const queuedFlush = saver.flush('sheet_queued');
+
+    await Promise.resolve();
+    let barrierResolved = false;
+    const barrier = saver.cancelPendingAndAwait().then(() => {
+      barrierResolved = true;
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(barrierResolved).toBe(false);
+
+    releaseInFlight();
+    await Promise.all([barrier, inFlightFlush, queuedFlush]);
+    expect(barrierResolved).toBe(true);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(saveSpy).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'sheet_queued' }));
+
+    saver.scheduleSave({ ...base, id: 'sheet_fail', characterName: 'Fail Sheet' });
+    const failFlush = saver.flush('sheet_fail').catch(() => undefined);
+    await Promise.resolve();
+
+    const failBarrier = saver.cancelPendingAndAwait('sheet_fail');
+    releaseFail();
+    await expect(failBarrier).resolves.toBeUndefined();
+    await failFlush;
+
+    saver.dispose();
+    store.close();
+  });
+
+  it('re-queues un-superseded failed edits on transient saveSheet errors without resurrecting superseded or canceled edits', async () => {
+    const { store } = createIsolatedStore();
+    await store.initSheetsStore();
+
+    const origSave = store.saveSheet.bind(store);
+    let rejectSuperseded!: (reason?: unknown) => void;
+    const gateSuperseded = new Promise<void>((_, reject) => {
+      rejectSuperseded = reject;
+    });
+    let rejectCanceled!: (reason?: unknown) => void;
+    const gateCanceled = new Promise<void>((_, reject) => {
+      rejectCanceled = reject;
+    });
+
+    const saveSpy = vi.spyOn(store, 'saveSheet').mockImplementation(async (sheet) => {
+      if (sheet.id === 'sheet_superseded' && sheet.characterName === 'OLD_V1') {
+        await gateSuperseded;
+      }
+      if (sheet.id === 'sheet_canceled') {
+        await gateCanceled;
+      }
+      return origSave(sheet);
+    });
+
+    const saver = createDebouncedSheetSaver({ store, debounceMs: 60_000 });
+    const base = createPresetBySystemId('wod');
+
+    // Case A: transient failure re-queues edit and succeeds on retry
+    saveSpy.mockRejectedValueOnce(new Error('Transient IDB error'));
+    saver.scheduleSave({ ...base, id: 'sheet_retry', characterName: 'UNSAVED_EDIT' });
+    await expect(saver.flush('sheet_retry')).rejects.toThrow('Transient IDB error');
+    expect(saver.getSnapshot().status).toBe('error');
+    expect(saver.getSnapshot().pendingCount).toBe(1);
+    expect(await store.getSheet('sheet_retry')).toBeNull();
+
+    await saver.flush();
+    expect(saver.getSnapshot().status).toBe('saved');
+    expect(saver.getSnapshot().pendingCount).toBe(0);
+    expect((await store.getSheet('sheet_retry'))?.characterName).toBe('UNSAVED_EDIT');
+
+    // Case B: superseded edit is NOT restored over newer edit
+    saver.scheduleSave({ ...base, id: 'sheet_superseded', characterName: 'OLD_V1' });
+    const supFlush = saver.flush('sheet_superseded');
+    await Promise.resolve();
+    saver.scheduleSave({ ...base, id: 'sheet_superseded', characterName: 'NEW_V2' });
+    rejectSuperseded(new Error('Write failed'));
+    await expect(supFlush).rejects.toThrow('Write failed');
+
+    await saver.flush('sheet_superseded');
+    expect((await store.getSheet('sheet_superseded'))?.characterName).toBe('NEW_V2');
+
+    // Case C: canceled edit is NOT re-queued after failure
+    saver.scheduleSave({ ...base, id: 'sheet_canceled', characterName: 'CANCELED' });
+    const cancelFlush = saver.flush('sheet_canceled');
+    await Promise.resolve();
+    saver.cancelPending('sheet_canceled');
+    rejectCanceled(new Error('Write failed'));
+    await expect(cancelFlush).rejects.toThrow('Write failed');
+
+    expect(saver.getSnapshot().pendingCount).toBe(0);
+    await saver.flush();
+    expect(await store.getSheet('sheet_canceled')).toBeNull();
+
+    saver.dispose();
+    store.close();
+  });
+
+  it('re-queues trailing items on multi-item batch failure and clears saving status when another sheet flushes', async () => {
+    const { store } = createIsolatedStore();
+    await store.initSheetsStore();
+
+    const origSave = store.saveSheet.bind(store);
+    const saveSpy = vi.spyOn(store, 'saveSheet').mockImplementation(async (sheet) => origSave(sheet));
+
+    const saver = createDebouncedSheetSaver({ store, debounceMs: 60_000 });
+    const base = createPresetBySystemId('wod');
+
+    // Part A: Multi-item batch failure preserves both failed item and trailing unattempted items
+    saveSpy.mockRejectedValueOnce(new Error('Batch first item failed'));
+    saver.scheduleSave({ ...base, id: 'sheet_batch_1', characterName: 'Batch 1' });
+    saver.scheduleSave({ ...base, id: 'sheet_batch_2', characterName: 'Batch 2' });
+    await expect(saver.flush()).rejects.toThrow('Batch first item failed');
+
+    expect(saver.getSnapshot().status).toBe('error');
+    expect(saver.getSnapshot().pendingCount).toBe(2);
+
+    await saver.flush();
+    expect(saver.getSnapshot().status).toBe('saved');
+    expect(saver.getSnapshot().pendingCount).toBe(0);
+    expect((await store.getSheet('sheet_batch_1'))?.characterName).toBe('Batch 1');
+    expect((await store.getSheet('sheet_batch_2'))?.characterName).toBe('Batch 2');
+
+    // Part B: Re-queued item with no timer does not trap another sheet's flush in 'saving'
+    saveSpy.mockRejectedValueOnce(new Error('Sheet err transient'));
+    saver.scheduleSave({ ...base, id: 'sheet_err', characterName: 'Err Sheet' });
+    await expect(saver.flush('sheet_err')).rejects.toThrow('Sheet err transient');
+    expect(saver.getSnapshot().status).toBe('error');
+    expect(saver.getSnapshot().pendingCount).toBe(1);
+
+    saver.scheduleSave({ ...base, id: 'sheet_ok', characterName: 'Ok Sheet' });
+    await saver.flush('sheet_ok');
+    expect((await store.getSheet('sheet_ok'))?.characterName).toBe('Ok Sheet');
+    expect(saver.getSnapshot().status).toBe('error');
+    expect(saver.getSnapshot().pendingCount).toBe(1);
+
+    await saver.flush();
+    expect((await store.getSheet('sheet_err'))?.characterName).toBe('Err Sheet');
+    expect(saver.getSnapshot().status).toBe('saved');
+    expect(saver.getSnapshot().pendingCount).toBe(0);
+
+    saver.dispose();
+    store.close();
+  });
 });
 
 describe('Workspace safety snapshots', () => {

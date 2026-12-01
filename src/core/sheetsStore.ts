@@ -1113,7 +1113,7 @@ export class DebouncedSheetSaver {
 
     const timer = globalThis.setTimeout(() => {
       this.timersBySheetId.delete(sheetId);
-      void this.flush(sheetId);
+      void this.flush(sheetId).catch(() => undefined);
     }, this.debounceMs);
     this.timersBySheetId.set(sheetId, timer);
 
@@ -1121,8 +1121,8 @@ export class DebouncedSheetSaver {
   }
 
   cancelPending(sheetId?: string): void {
-    if (sheetId) {
-      const cleanId = sheetId.trim();
+    const cleanId = sheetId?.trim();
+    if (cleanId) {
       const timer = this.timersBySheetId.get(cleanId);
       if (timer !== undefined) {
         globalThis.clearTimeout(timer);
@@ -1136,6 +1136,9 @@ export class DebouncedSheetSaver {
       }
       this.timersBySheetId.clear();
       this.pendingBySheetId.clear();
+      for (const [id, generation] of this.generationBySheetId.entries()) {
+        this.generationBySheetId.set(id, generation + 1);
+      }
     }
 
     if (this.pendingBySheetId.size === 0 && this.snapshot.status === 'saving') {
@@ -1145,6 +1148,11 @@ export class DebouncedSheetSaver {
     } else {
       this.emitSnapshot({});
     }
+  }
+
+  async cancelPendingAndAwait(sheetId?: string): Promise<void> {
+    this.cancelPending(sheetId);
+    await this.writeChain.catch(() => undefined);
   }
 
   async flush(sheetId?: string): Promise<void> {
@@ -1181,24 +1189,59 @@ export class DebouncedSheetSaver {
     this.emitSnapshot({ status: 'saving', errorMessage: null });
 
     const job = this.writeChain.then(async () => {
+      let currentIndex = 0;
+      let wroteAny = false;
       try {
-        for (const item of batch) {
+        for (; currentIndex < batch.length; currentIndex += 1) {
+          const item = batch[currentIndex];
+          if (item.generation !== this.generationBySheetId.get(item.sheetId)) {
+            continue;
+          }
           await this.store.saveSheet(item.payload.sheet);
+          wroteAny = true;
           if (item.payload.activeSheetId !== undefined) {
+            if (item.generation !== this.generationBySheetId.get(item.sheetId)) {
+              continue;
+            }
             await this.store.setActiveSheetId(item.payload.activeSheetId);
           }
           if (item.payload.activeSystemId !== undefined) {
+            if (item.generation !== this.generationBySheetId.get(item.sheetId)) {
+              continue;
+            }
             await this.store.setActiveSystemId(item.payload.activeSystemId);
           }
         }
         if (this.pendingBySheetId.size === 0) {
+          if (wroteAny) {
+            this.emitSnapshot({
+              status: 'saved',
+              lastSavedAtMillis: Date.now(),
+              errorMessage: null,
+            });
+          } else if (this.snapshot.status === 'saving') {
+            this.emitSnapshot({
+              status: this.snapshot.lastSavedAtMillis ? 'saved' : 'idle',
+              errorMessage: null,
+            });
+          }
+        } else if (this.timersBySheetId.size === 0 && this.snapshot.status === 'saving') {
           this.emitSnapshot({
-            status: 'saved',
-            lastSavedAtMillis: Date.now(),
-            errorMessage: null,
+            status: 'error',
+            errorMessage:
+              this.snapshot.errorMessage ?? 'Falha ao persistir ficha no IndexedDB.',
           });
         }
       } catch (err) {
+        for (let i = currentIndex; i < batch.length; i += 1) {
+          const failedItem = batch[i];
+          if (
+            failedItem.generation === this.generationBySheetId.get(failedItem.sheetId) &&
+            !this.pendingBySheetId.has(failedItem.sheetId)
+          ) {
+            this.pendingBySheetId.set(failedItem.sheetId, failedItem.payload);
+          }
+        }
         const message =
           err instanceof Error ? err.message : 'Falha ao persistir ficha no IndexedDB.';
         this.emitSnapshot({
