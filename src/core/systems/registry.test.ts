@@ -10,6 +10,10 @@ import {
   createWorldOfDarknessV5Sheet,
 } from '../sheetModel.ts';
 import {
+  applyCyberpunkIpUpgrade,
+  awardCyberpunkIp,
+} from '../cyberpunkProgression.ts';
+import {
   getSystemAdapter,
   listRegisteredSystems,
   registerSystemAdapter,
@@ -282,4 +286,23 @@ test('cyberpunkAdapter exposes lazy loadCatalog returning 3 IP-safe sections', a
   assert.equal(catalog.systemId, 'cyberpunk');
   assert.deepEqual(catalog.sections.map((s) => s.id), ['cyberware', 'weapons', 'programs_gear']);
   assert.deepEqual(catalog.sections.map((s) => s.items.length), [20, 18, 18]);
+});
+
+test('cyberpunkAdapter exposes cyberpunk-ip progressionKind and migrateSheet preserves IP ledger', () => {
+  const base = createCyberpunkPreset();
+  const adapter = getSystemAdapter(base);
+  assert.equal(adapter.progressionKind, 'cyberpunk-ip');
+  const prevEarned = base.xp?.totalEarned ?? 0;
+  const prevSpent = base.xp?.spent ?? 0;
+  const prevLedgerLen = base.xp?.ledger.length ?? 0;
+
+  const funded = awardCyberpunkIp(base, 600, { id: 'ip_aw_1', timestamp: '2026-11-30T12:00:00Z' }).sheet;
+  const upgraded = applyCyberpunkIpUpgrade(funded, 'f_destreza', { id: 'ip_up_1', timestamp: '2026-11-30T12:05:00Z' });
+  assert.equal(upgraded.ok, true);
+  assert.equal(upgraded.cost, 600);
+
+  const migrated = adapter.migrateSheet(upgraded.sheet);
+  assert.equal(migrated.xp?.totalEarned, prevEarned + 600);
+  assert.equal(migrated.xp?.spent, prevSpent + 600);
+  assert.equal(migrated.xp?.ledger.length, prevLedgerLen + 2);
 });

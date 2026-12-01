@@ -2,8 +2,8 @@ import { migrateLegacyCyberpunkSheet, migrateLegacySheetMetadata } from '../shee
 import type { SystemAdapter } from './types.ts';
 
 /**
- * Cyberpunk (`NET//RUNNER`) adapter. Rules live in `cyberpunkRules.ts`; migration
- * delegates to `migrateLegacySheetMetadata` + `migrateLegacyCyberpunkSheet`.
+ * Cyberpunk (`NET//RUNNER`) adapter. Rules live in `cyberpunkRules.ts`, IP progression
+ * in `cyberpunkProgression.ts`; migration delegates to `migrateLegacySheetMetadata` + `migrateLegacyCyberpunkSheet`.
  */
 export const cyberpunkAdapter: SystemAdapter = {
   id: 'cyberpunk',
