@@ -613,5 +613,39 @@ test('canRerollDisciplineRouse and executeDisciplineRouseCheck enforce Blood Pot
   });
 });
 
+test('evaluateFormula rejects prototype-chain function names', () => {
+  for (const expr of ['constructor(42) + 0', 'toString()', 'valueOf()', '__proto__()']) {
+    const res = evaluateFormula(expr, {});
+    assert.equal(res.ok, false);
+    assert.equal(res.formatted, 'ERR');
+    assert.match(res.error ?? '', /^Função desconhecida: "/);
+  }
+});
+
+test('rollDiceExpression enforces dice boundaries without mangling identifiers', () => {
+  const rng = () => 0.5;
+  const badVar = rollDiceExpression('1d20 + speed2', {}, rng);
+  assert.equal(badVar.ok, false);
+  assert.match(badVar.error ?? '', /Variável indefinida: "speed2"/);
+
+  const validCases: Array<{ expr: string; rolls: number[]; total: number }> = [
+    { expr: 'd20', rolls: [11], total: 11 },
+    { expr: '2d6', rolls: [4, 4], total: 8 },
+    { expr: '1d20+3', rolls: [11], total: 14 },
+    { expr: '(2d6)', rolls: [4, 4], total: 8 },
+    { expr: '-1d4', rolls: [3], total: -3 },
+    { expr: '1d20 + d6', rolls: [11, 4], total: 15 },
+    { expr: '2d6+1d4', rolls: [4, 4, 3], total: 11 },
+    { expr: '(1d10)', rolls: [6], total: 6 },
+  ];
+
+  for (const { expr, rolls, total } of validCases) {
+    const res = rollDiceExpression(expr, {}, rng);
+    assert.equal(res.ok, true, `Expected "${expr}" to succeed, got: ${res.error}`);
+    assert.deepEqual(res.rolls, rolls);
+    assert.equal(res.total, total);
+  }
+});
+
 
 
