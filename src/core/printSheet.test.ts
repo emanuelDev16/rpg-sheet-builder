@@ -658,3 +658,232 @@ test('generateSingleFilePureHtml applies calibrated A4 281mm full-page scale and
   // Print media preservation
   assert.match(html, /@media print\s*\{[\s\S]*\.paper-page\[data-paper-page="1"\][\s\S]*min-height:\s*281mm !important;/);
 });
+
+test('printActiveSheetView invokes receiver-bound 60s timer and clears it idempotently on afterprint', () => {
+  const wod = createWorldOfDarknessSheet();
+  const listeners: Record<string, Array<() => void>> = {};
+  let printed = false;
+  let removed = false;
+  let afterPrintCount = 0;
+  let scheduledDelay: number | undefined;
+  const scheduledId = { id: 42 };
+  const clearedIds: unknown[] = [];
+
+  const contentWindow: Record<string, unknown> = {
+    focus: () => {},
+    print: () => {
+      printed = true;
+    },
+    addEventListener: (ev: string, cb: () => void) => {
+      listeners[ev] = listeners[ev] || [];
+      listeners[ev].push(cb);
+    },
+    removeEventListener: (ev: string, cb: () => void) => {
+      listeners[ev] = (listeners[ev] || []).filter((fn) => fn !== cb);
+    },
+    setTimeout(this: unknown, _cb: () => void, delay?: number) {
+      if (this !== contentWindow) {
+        throw new TypeError('Illegal invocation');
+      }
+      scheduledDelay = delay;
+      return scheduledId;
+    },
+    clearTimeout(this: unknown, id: unknown) {
+      if (this !== contentWindow) {
+        throw new TypeError('Illegal invocation');
+      }
+      clearedIds.push(id);
+    },
+  };
+
+  const fakeIframe: Record<string, unknown> = {
+    style: { cssText: '' },
+    tabIndex: 0,
+    srcdoc: '',
+    onload: null,
+    onerror: null,
+    setAttribute: () => {},
+    remove: () => {
+      removed = true;
+    },
+    contentWindow,
+  };
+  const fakeDoc = {
+    title: 'GRID//SHEET',
+    createElement: () => fakeIframe,
+    body: { appendChild: (node: unknown) => node },
+  };
+
+  const res = printActiveSheetView(wod, 'geral', {
+    doc: fakeDoc,
+    onAfterPrint: () => {
+      afterPrintCount += 1;
+    },
+  });
+  assert.equal(res.ok, true);
+
+  (fakeIframe.onload as () => void)();
+  assert.equal(printed, true);
+  assert.equal(scheduledDelay, 60_000);
+  assert.equal(removed, false);
+  assert.equal(fakeDoc.title, res.documentTitle);
+
+  for (const cb of [...(listeners['afterprint'] || [])]) cb();
+  assert.equal(removed, true);
+  assert.equal(fakeDoc.title, 'GRID//SHEET');
+  assert.equal(afterPrintCount, 1);
+  assert.deepEqual(clearedIds, [scheduledId]);
+
+  // Idempotent on duplicate cleanup triggers
+  for (const cb of [...(listeners['afterprint'] || [])]) cb();
+  assert.equal(afterPrintCount, 1);
+  assert.deepEqual(clearedIds, [scheduledId]);
+});
+
+test('printActiveSheetView runs 60s fallback teardown when afterprint never fires', () => {
+  const wod = createWorldOfDarknessSheet();
+  const listeners: Record<string, Array<() => void>> = {};
+  let removed = false;
+  let afterPrintCount = 0;
+  let scheduledCb: (() => void) | null = null;
+  let scheduledDelay: number | undefined;
+  const clearedIds: unknown[] = [];
+
+  const contentWindow: Record<string, unknown> = {
+    focus: () => {},
+    print: () => {},
+    addEventListener: (ev: string, cb: () => void) => {
+      listeners[ev] = listeners[ev] || [];
+      listeners[ev].push(cb);
+    },
+    removeEventListener: (ev: string, cb: () => void) => {
+      listeners[ev] = (listeners[ev] || []).filter((fn) => fn !== cb);
+    },
+    setTimeout(this: unknown, cb: () => void, delay?: number) {
+      if (this !== contentWindow) {
+        throw new TypeError('Illegal invocation');
+      }
+      scheduledCb = cb;
+      scheduledDelay = delay;
+      return 99;
+    },
+    clearTimeout(this: unknown, id: unknown) {
+      if (this !== contentWindow) {
+        throw new TypeError('Illegal invocation');
+      }
+      clearedIds.push(id);
+    },
+  };
+
+  const fakeIframe: Record<string, unknown> = {
+    style: { cssText: '' },
+    tabIndex: 0,
+    srcdoc: '',
+    onload: null,
+    onerror: null,
+    setAttribute: () => {},
+    remove: () => {
+      removed = true;
+    },
+    contentWindow,
+  };
+  const fakeDoc = {
+    title: 'GRID//SHEET',
+    createElement: () => fakeIframe,
+    body: { appendChild: (node: unknown) => node },
+  };
+
+  const res = printActiveSheetView(wod, 'geral', {
+    doc: fakeDoc,
+    onAfterPrint: () => {
+      afterPrintCount += 1;
+    },
+  });
+  (fakeIframe.onload as () => void)();
+
+  assert.equal(scheduledDelay, 60_000);
+  assert.ok(scheduledCb);
+  assert.equal(removed, false);
+  assert.equal(fakeDoc.title, res.documentTitle);
+  assert.equal(afterPrintCount, 0);
+
+  (scheduledCb as () => void)();
+  assert.equal(removed, true);
+  assert.equal(fakeDoc.title, 'GRID//SHEET');
+  assert.equal(afterPrintCount, 1);
+  assert.deepEqual(clearedIds, [99]);
+
+  // Late afterprint is a no-op
+  for (const cb of [...(listeners['afterprint'] || [])]) cb();
+  assert.equal(afterPrintCount, 1);
+});
+
+test('printActiveSheetView falls back to receiver-bound globalThis.setTimeout/clearTimeout when window omits timers', () => {
+  const wod = createWorldOfDarknessSheet();
+  const listeners: Record<string, Array<() => void>> = {};
+  let removed = false;
+  let scheduledDelay: number | undefined;
+  const clearedIds: unknown[] = [];
+  const tokenId = { globalTimer: true };
+
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = function (this: unknown, _cb: (...args: unknown[]) => void, delay?: number) {
+    if (this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    scheduledDelay = delay;
+    return tokenId as unknown as ReturnType<typeof setTimeout>;
+  } as typeof setTimeout;
+  globalThis.clearTimeout = function (this: unknown, id?: unknown) {
+    if (this !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+    clearedIds.push(id);
+  } as typeof clearTimeout;
+
+  try {
+    const fakeIframe: Record<string, unknown> = {
+      style: { cssText: '' },
+      tabIndex: 0,
+      srcdoc: '',
+      onload: null,
+      onerror: null,
+      setAttribute: () => {},
+      remove: () => {
+        removed = true;
+      },
+      contentWindow: {
+        focus: () => {},
+        print: () => {},
+        addEventListener: (ev: string, cb: () => void) => {
+          listeners[ev] = listeners[ev] || [];
+          listeners[ev].push(cb);
+        },
+        removeEventListener: (ev: string, cb: () => void) => {
+          listeners[ev] = (listeners[ev] || []).filter((fn) => fn !== cb);
+        },
+      },
+    };
+    const fakeDoc = {
+      title: 'GRID//SHEET',
+      createElement: () => fakeIframe,
+      body: { appendChild: (node: unknown) => node },
+    };
+
+    const res = printActiveSheetView(wod, 'geral', { doc: fakeDoc });
+    (fakeIframe.onload as () => void)();
+
+    assert.equal(scheduledDelay, 60_000);
+    assert.equal(removed, false);
+    assert.equal(fakeDoc.title, res.documentTitle);
+
+    for (const cb of [...(listeners['afterprint'] || [])]) cb();
+    assert.equal(removed, true);
+    assert.equal(fakeDoc.title, 'GRID//SHEET');
+    assert.deepEqual(clearedIds, [tokenId]);
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
+});

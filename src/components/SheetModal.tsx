@@ -536,7 +536,7 @@ export const SheetModal: React.FC<SheetModalProps> = ({
 
   return (
     <div
-      className="no-print print:hidden mobile-modal-overlay fixed inset-0 z-50 flex justify-center bg-[var(--overlay-backdrop)]"
+      className="no-print print:hidden mobile-modal-overlay fixed inset-0 z-[var(--z-modal)] flex justify-center bg-[var(--overlay-backdrop)]"
       role="presentation"
       onPointerDown={(e) => {
         overlayPointerDownRef.current = e.target === e.currentTarget;

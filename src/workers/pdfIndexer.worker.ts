@@ -249,10 +249,6 @@ export interface OcrPipelineDeps {
   };
 }
 
-let activeOcrJobId: string | null = null;
-let abortRequested = false;
-let activeTesseractWorker: OcrWorkerLike | null = null;
-
 async function defaultRenderPageToOcrImage(
   pdfPage: PdfjsLib.PDFPageProxy,
 ): Promise<Blob | ImageData> {
@@ -314,7 +310,7 @@ export async function runOcrIndexingPipeline(
 
   const emit =
     deps.postMessage ?? ((msg: PdfIndexWorkerResponse) => self.postMessage(msg));
-  const isAborted = deps.shouldAbort ?? (() => abortRequested && activeOcrJobId === jobId);
+  const isAborted = deps.shouldAbort ?? (() => false);
   const createOcrWorkerFn = deps.createOcrWorker ?? createDefaultTesseractWorker;
   const renderPageFn = deps.renderPageToImage ?? defaultRenderPageToOcrImage;
 
@@ -469,14 +465,18 @@ export async function runOcrIndexingPipeline(
   }
 }
 
-if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
-  self.addEventListener('message', (event: MessageEvent<PdfIndexWorkerRequest>) => {
-    const payload = event.data;
-    if (!payload) return;
+export function createOcrMessageController(
+  baseDeps: Omit<OcrPipelineDeps, 'shouldAbort' | 'onWorkerCreated'> = {},
+) {
+  let activeOcrJobId: string | null = null;
+  let abortRequested = false;
+  let activeTesseractWorker: OcrWorkerLike | null = null;
+
+  const handleMessage = (payload: PdfIndexWorkerRequest | null | undefined): Promise<void> => {
+    if (!payload) return Promise.resolve();
 
     if (payload.type === 'extract') {
-      void handleExtractRequest(payload as Extract<PdfIndexWorkerRequest, { type: 'extract' }>);
-      return;
+      return handleExtractRequest(payload);
     }
 
     if (payload.type === 'START_OCR_INDEXING') {
@@ -493,13 +493,20 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
       activeOcrJobId = jobId;
       abortRequested = false;
 
-      void runOcrIndexingPipeline(
+      return runOcrIndexingPipeline(
         { ...payload.payload, jobId },
         {
+          ...baseDeps,
           onWorkerCreated: (w) => {
-            activeTesseractWorker = w;
+            if (activeOcrJobId === jobId) {
+              activeTesseractWorker = w;
+            } else if (w) {
+              void w.terminate().catch(() => {
+                // Ignore terminate errors for superseded worker
+              });
+            }
           },
-          shouldAbort: () => abortRequested && activeOcrJobId === jobId,
+          shouldAbort: () => abortRequested || activeOcrJobId !== jobId,
         },
       ).finally(() => {
         if (activeOcrJobId === jobId) {
@@ -508,7 +515,6 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
           activeTesseractWorker = null;
         }
       });
-      return;
     }
 
     if (payload.type === 'ABORT_INDEXING') {
@@ -523,5 +529,16 @@ if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') 
         }
       }
     }
+
+    return Promise.resolve();
+  };
+
+  return { handleMessage };
+}
+
+if (typeof self !== 'undefined' && typeof self.addEventListener === 'function') {
+  const controller = createOcrMessageController();
+  self.addEventListener('message', (event: MessageEvent<PdfIndexWorkerRequest>) => {
+    void controller.handleMessage(event.data);
   });
 }

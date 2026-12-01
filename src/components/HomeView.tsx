@@ -704,7 +704,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
     {wodModalOpen && (
       <div
-        className="no-print print:hidden mobile-modal-overlay fixed inset-0 z-50 flex justify-center bg-[var(--overlay-backdrop)]"
+        className="no-print print:hidden mobile-modal-overlay fixed inset-0 z-[var(--z-modal)] flex justify-center bg-[var(--overlay-backdrop)]"
         role="presentation"
         onPointerDown={(e) => {
           wodOverlayPointerDownRef.current = e.target === e.currentTarget;

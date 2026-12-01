@@ -1095,7 +1095,7 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
       {/* Mobile slide-over drawer (< 1024px) */}
       {isMobileOpen && (
         <div
-          className="no-print print:hidden fixed inset-0 z-40 lg:hidden flex justify-end bg-[var(--overlay-backdrop)]"
+          className="no-print print:hidden fixed inset-0 z-[var(--z-drawer)] lg:hidden flex justify-end bg-[var(--overlay-backdrop)]"
           role="presentation"
           onClick={(e) => {
             if (e.target === e.currentTarget) {
