@@ -8,10 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   createWorkspaceMirrorPayload,
-  formatETagHeader,
-  isIfNoneMatchWildcard,
   OptimisticSheetStore,
-  parseIfMatchRevision,
   validateCanonicalSheetPayload,
   validateWorkspaceMirrorInput,
   type WorkspaceMirrorPayload,
@@ -28,12 +25,14 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
 export function resolveBindHost(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.ALLOW_LAN_SYNC === 'true') {
-    return '0.0.0.0';
-  }
   const explicitHost = env.HOST?.trim();
-  if (explicitHost) {
+  if (env.ALLOW_LAN_SYNC === 'true') {
+    return explicitHost || '0.0.0.0';
+  }
+  if (explicitHost && LOOPBACK_HOSTS.has(explicitHost.toLowerCase())) {
     return explicitHost;
   }
   return '127.0.0.1';
@@ -142,36 +141,55 @@ export function createAjvSheetValidator() {
 
 const ajvValidateSheet = createAjvSheetValidator();
 
-function loadPersistedSheets(): CanonicalSheet[] {
+function atomicWriteJson(targetFile: string, content: string): void {
+  fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+  const tmpFile = `${targetFile}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
-    if (!fs.existsSync(SHEETS_STORE_FILE)) return [];
-    const raw = fs.readFileSync(SHEETS_STORE_FILE, 'utf8');
+    fs.writeFileSync(tmpFile, content, 'utf8');
+    fs.renameSync(tmpFile, targetFile);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpFile, { force: true });
+    } catch (cleanupErr) {
+      console.error(
+        '[SYNC PERSIST] Failed to clean up temp file:',
+        cleanupErr instanceof Error ? cleanupErr.message : 'unknown error',
+      );
+    }
+    throw err;
+  }
+}
+
+function loadPersistedSheets(sheetsStoreFile = SHEETS_STORE_FILE): CanonicalSheet[] {
+  try {
+    if (!fs.existsSync(sheetsStoreFile)) return [];
+    const raw = fs.readFileSync(sheetsStoreFile, 'utf8');
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item): item is CanonicalSheet => {
       const check = validateCanonicalSheetPayload(item, ajvValidateSheet);
       return check.ok;
     });
-  } catch {
+  } catch (err) {
+    console.error(
+      '[SYNC PERSIST] Failed to load persisted sheets:',
+      err instanceof Error ? err.message : 'unknown error',
+    );
     return [];
   }
 }
 
-function savePersistedSheets(sheets: CanonicalSheet[]): void {
-  try {
-    fs.mkdirSync(ROOM_MIRROR_DIR, { recursive: true });
-    const tmpFile = `${SHEETS_STORE_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(sheets, null, 2), 'utf8');
-    fs.renameSync(tmpFile, SHEETS_STORE_FILE);
-  } catch {
-    // Non-fatal fallback to in-memory store
-  }
+function savePersistedSheets(
+  sheets: CanonicalSheet[],
+  sheetsStoreFile = SHEETS_STORE_FILE,
+): void {
+  atomicWriteJson(sheetsStoreFile, JSON.stringify(sheets, null, 2));
 }
 
-function loadPersistedMirror(): WorkspaceMirrorPayload | null {
+function loadPersistedMirror(roomMirrorFile = ROOM_MIRROR_FILE): WorkspaceMirrorPayload | null {
   try {
-    if (!fs.existsSync(ROOM_MIRROR_FILE)) return null;
-    const raw = fs.readFileSync(ROOM_MIRROR_FILE, 'utf8');
+    if (!fs.existsSync(roomMirrorFile)) return null;
+    const raw = fs.readFileSync(roomMirrorFile, 'utf8');
     const parsed = JSON.parse(raw) as unknown;
     const validated = validateWorkspaceMirrorInput(parsed);
     if (!validated.ok) return null;
@@ -180,20 +198,20 @@ function loadPersistedMirror(): WorkspaceMirrorPayload | null {
       validated.updatedAtMillis,
       validated.source,
     );
-  } catch {
+  } catch (err) {
+    console.error(
+      '[SYNC PERSIST] Failed to load persisted mirror:',
+      err instanceof Error ? err.message : 'unknown error',
+    );
     return null;
   }
 }
 
-function savePersistedMirror(mirror: WorkspaceMirrorPayload): void {
-  try {
-    fs.mkdirSync(ROOM_MIRROR_DIR, { recursive: true });
-    const tmpFile = `${ROOM_MIRROR_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(mirror), 'utf8');
-    fs.renameSync(tmpFile, ROOM_MIRROR_FILE);
-  } catch {
-    // Non-fatal fallback to in-memory mirror
-  }
+function savePersistedMirror(
+  mirror: WorkspaceMirrorPayload,
+  roomMirrorFile = ROOM_MIRROR_FILE,
+): void {
+  atomicWriteJson(roomMirrorFile, JSON.stringify(mirror));
 }
 
 export function hasDangerousObjectKeys(payload: unknown): boolean {
@@ -205,12 +223,22 @@ export function applySecurityHeaders(
   res: express.Response,
   next: express.NextFunction,
 ): void {
+  const reqPath = req.path ?? '';
+  const isProd = process.env.NODE_ENV === 'production';
+  const spaCsp = `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' data: https://fonts.gstatic.com; worker-src 'self' blob:; connect-src 'self'${isProd ? '' : ' ws: wss:'}; base-uri 'self'; frame-ancestors 'none'; object-src 'none'`;
+  res.setHeader(
+    'Content-Security-Policy',
+    reqPath.startsWith('/api/')
+      ? "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+      : spaCsp,
+  );
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   if (
-    req.path.startsWith('/api/sync') ||
-    req.path.startsWith('/api/workspace-sync') ||
-    req.path.startsWith('/api/sheets')
+    reqPath.startsWith('/api/sync') ||
+    reqPath.startsWith('/api/workspace-sync') ||
+    reqPath.startsWith('/api/sheets') ||
+    reqPath.startsWith('/api/download-apk')
   ) {
     res.setHeader('Cache-Control', 'no-store');
   }
@@ -233,18 +261,26 @@ export function rejectPrototypePollutionBody(
   next();
 }
 
-export function createSyncApp(initialSheets?: CanonicalSheet[]) {
+export function createSyncApp(
+  initialSheets?: CanonicalSheet[],
+  options?: { dataDir?: string },
+) {
   const app = express();
   app.disable('x-powered-by');
   app.use(applySecurityHeaders);
   app.use(cors({ origins: resolveAllowedCorsOrigins() }));
   app.use(express.json({ limit: '1mb' }));
 
-  let currentRoomMirror: WorkspaceMirrorPayload | null = loadPersistedMirror();
+  const dataDir = options?.dataDir ?? ROOM_MIRROR_DIR;
+  const roomMirrorFile = path.join(dataDir, 'room-sync-mirror.json');
+  const sheetsStoreFile = path.join(dataDir, 'sheets-store.json');
+
+  let currentRoomMirror: WorkspaceMirrorPayload | null = loadPersistedMirror(roomMirrorFile);
+  const persistedSheets = initialSheets ? [] : loadPersistedSheets(sheetsStoreFile);
   const seededSheets =
     initialSheets ??
-    (loadPersistedSheets().length > 0
-      ? loadPersistedSheets()
+    (persistedSheets.length > 0
+      ? persistedSheets
       : currentRoomMirror?.sheet
         ? [currentRoomMirror.sheet]
         : []);
@@ -271,86 +307,28 @@ export function createSyncApp(initialSheets?: CanonicalSheet[]) {
       return;
     }
 
-    // Extract sheet payload for Ajv validation against @shared-specs/sheet.schema.json
     const rawBody = req.body as Record<string, unknown> | null | undefined;
-    if (rawBody !== undefined && hasDangerousObjectKeys(rawBody)) {
-      res.status(400).json({
-        ok: false,
-        error: 'INVALID_PAYLOAD',
-        message: 'Payload contém chaves proibidas.',
-      });
-      return;
-    }
-    const isWorkspaceEnvelope =
-      Boolean(
-        rawBody &&
-          typeof rawBody === 'object' &&
-          !Array.isArray(rawBody) &&
-          'workspace' in rawBody,
-      );
-
-    const candidateSheet =
+    const isWorkspaceEnvelope = Boolean(
       rawBody &&
-      typeof rawBody === 'object' &&
-      !Array.isArray(rawBody) &&
-      'sheet' in rawBody &&
-      rawBody.sheet !== undefined
-        ? rawBody.sheet
-        : rawBody;
+        typeof rawBody === 'object' &&
+        !Array.isArray(rawBody) &&
+        'workspace' in rawBody,
+    );
 
-    // 1. Validate payload against @shared-specs/sheet.schema.json using ajv + ajv-formats
-    const schemaValidation = validateCanonicalSheetPayload(candidateSheet, ajvValidateSheet);
-    if (!schemaValidation.ok) {
-      res.status(400).json({
-        ok: false,
-        error: 'SCHEMA_VALIDATION_FAILED',
-        details: schemaValidation.details,
-      });
-      return;
-    }
-
-    // 2. Enforce If-Match: "<revision>" on PUT updates (If-None-Match: * on creation) -> 412 Precondition Failed
-    const ifMatchHeader = req.header('if-match');
-    const ifNoneMatchHeader = req.header('if-none-match');
-    const isCreate = method === 'POST' || isIfNoneMatchWildcard(ifNoneMatchHeader);
-    const expectedRevision = parseIfMatchRevision(ifMatchHeader);
-
-    if (isCreate && !isIfNoneMatchWildcard(ifNoneMatchHeader)) {
-      res.status(412).json({
-        ok: false,
-        error: 'PRECONDITION_REQUIRED',
-        message: 'Cabeçalho If-None-Match: * é obrigatório na criação.',
-      });
-      return;
-    }
-
-    if (!isCreate && expectedRevision === null) {
-      res.status(412).json({
-        ok: false,
-        error: 'PRECONDITION_REQUIRED',
-        message: 'Cabeçalho If-Match: "<revision>" é obrigatório na atualização.',
-      });
-      return;
-    }
-
-    // 3. Compare revision and persist with revision + 1 (or reject with 409 Conflict)
+    const prevSheetsById = new Map(sheetStore.getAllSheets().map((s) => [s.id, s]));
     const outcome = sheetStore.handleRequest({
       method,
       headers: {
-        'if-match': ifMatchHeader ?? undefined,
-        'if-none-match': ifNoneMatchHeader ?? undefined,
+        'if-match': req.header('if-match') ?? undefined,
+        'if-none-match': req.header('if-none-match') ?? undefined,
       },
-      body: schemaValidation.sheet,
+      body: rawBody,
       sheetIdParam,
     });
 
-    for (const [hk, hv] of Object.entries(outcome.headers)) {
-      res.setHeader(hk, hv);
-    }
-
     if (outcome.status === 200 || outcome.status === 201) {
       const persistedSheet = outcome.body.sheet as CanonicalSheet;
-      savePersistedSheets(sheetStore.getAllSheets());
+      let nextRoomMirror: WorkspaceMirrorPayload | null = currentRoomMirror;
 
       if (isWorkspaceEnvelope) {
         const wsValidation = validateWorkspaceMirrorInput(rawBody);
@@ -368,17 +346,16 @@ export function createSyncApp(initialSheets?: CanonicalSheet[]) {
               },
             },
           };
-          currentRoomMirror = createWorkspaceMirrorPayload(
+          nextRoomMirror = createWorkspaceMirrorPayload(
             nextWorkspace,
             wsValidation.updatedAtMillis,
             wsValidation.source,
           );
-          savePersistedMirror(currentRoomMirror);
         }
       } else {
         const syncedCharSheet = fromCanonicalSheet(persistedSheet);
         const sysId = syncedCharSheet.systemId ?? 'wod';
-        currentRoomMirror = createWorkspaceMirrorPayload(
+        nextRoomMirror = createWorkspaceMirrorPayload(
           {
             activeSystemId: sysId,
             sheetsBySystem: {
@@ -389,10 +366,36 @@ export function createSyncApp(initialSheets?: CanonicalSheet[]) {
           Date.parse(persistedSheet.updatedAt) || Date.now(),
           'web',
         );
-        savePersistedMirror(currentRoomMirror);
       }
 
-      res.setHeader('ETag', formatETagHeader(persistedSheet.revision));
+      try {
+        savePersistedSheets(sheetStore.getAllSheets(), sheetsStoreFile);
+        if (nextRoomMirror) {
+          savePersistedMirror(nextRoomMirror, roomMirrorFile);
+        }
+      } catch (err) {
+        const prevSheet = prevSheetsById.get(persistedSheet.id);
+        if (prevSheet) {
+          sheetStore.setSheet(prevSheet);
+        } else {
+          sheetStore.deleteSheet(persistedSheet.id);
+        }
+        console.error(
+          '[SYNC PERSIST] Failed to persist sync state:',
+          err instanceof Error ? err.message : 'unknown error',
+        );
+        res.status(500).json({
+          ok: false,
+          error: 'PERSISTENCE_FAILED',
+          message: 'Falha ao persistir estado de sincronização em disco.',
+        });
+        return;
+      }
+
+      currentRoomMirror = nextRoomMirror;
+      for (const [hk, hv] of Object.entries(outcome.headers)) {
+        res.setHeader(hk, hv);
+      }
       res.status(outcome.status).json({
         ok: true,
         sheet: persistedSheet,
@@ -402,14 +405,15 @@ export function createSyncApp(initialSheets?: CanonicalSheet[]) {
       return;
     }
 
+    for (const [hk, hv] of Object.entries(outcome.headers)) {
+      res.setHeader(hk, hv);
+    }
     res.status(outcome.status).json(outcome.body);
   };
 
   app.use('/api/sync', requireSyncAuth);
-  if (process.env.ALLOW_LAN_SYNC === 'true') {
-    app.use('/api/workspace-sync', requireSyncAuth);
-    app.use('/api/sheets', requireSyncAuth);
-  }
+  app.use('/api/workspace-sync', requireSyncAuth);
+  app.use('/api/sheets', requireSyncAuth);
   app.use('/api/sync', rejectPrototypePollutionBody);
   app.use('/api/workspace-sync', rejectPrototypePollutionBody);
   app.use('/api/sheets', rejectPrototypePollutionBody);
@@ -433,7 +437,15 @@ export function createSyncApp(initialSheets?: CanonicalSheet[]) {
   app.put('/api/sheets', handleSheetSyncHttp);
   app.put('/api/sheets/:id', handleSheetSyncHttp);
 
-  app.get('/api/download-apk', (_req, res) => {
+  app.get('/api/download-apk', requireSyncAuth, (_req, res) => {
+    if (process.env.ALLOW_LAN_SYNC !== 'true') {
+      res.status(403).json({
+        ok: false,
+        error: 'FORBIDDEN',
+        message: 'Download de APK desabilitado sem ALLOW_LAN_SYNC=true.',
+      });
+      return;
+    }
     const apkPath = path.resolve(__dirname, 'android/app/build/outputs/apk/debug/app-debug.apk');
     if (!fs.existsSync(apkPath)) {
       res.status(404).json({ ok: false, error: 'APK ainda não compilado.' });

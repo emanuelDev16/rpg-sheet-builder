@@ -158,10 +158,10 @@ function validateRollConfigNode(
     obj.difficulty !== undefined &&
     (typeof obj.difficulty !== 'number' ||
       !Number.isInteger(obj.difficulty) ||
-      obj.difficulty < 2 ||
+      obj.difficulty < 1 ||
       obj.difficulty > 10)
   ) {
-    errors.push(`${pathPrefix}.difficulty must be an integer between 2 and 10`);
+    errors.push(`${pathPrefix}.difficulty must be an integer between 1 and 10`);
   }
   if (obj.specialty !== undefined && typeof obj.specialty !== 'boolean') {
     errors.push(`${pathPrefix}.specialty must be a boolean`);
@@ -373,6 +373,10 @@ export function validateCanonicalSheetPayload(
         details,
       };
     }
+    return {
+      ok: true,
+      sheet: payload as CanonicalSheet,
+    };
   }
 
   const errors: string[] = [];
@@ -487,7 +491,23 @@ export class OptimisticSheetStore {
     this.sheetsById.set(sheet.id, { ...sheet });
   }
 
+  deleteSheet(id: string): void {
+    this.sheetsById.delete(id);
+  }
+
   handleRequest(req: OptimisticServerRequest): OptimisticServerResponse {
+    if (req.sheetIdParam !== undefined && !/^[a-zA-Z0-9_-]{1,64}$/.test(req.sheetIdParam)) {
+      return {
+        status: 400,
+        headers: {},
+        body: {
+          ok: false,
+          error: 'SCHEMA_VALIDATION_FAILED',
+          details: ['sheetIdParam must be a string (1..64) matching ^[a-zA-Z0-9_-]+$'],
+        },
+      };
+    }
+
     const lowerHeaders: Record<string, string | string[] | undefined> = {};
     for (const [k, v] of Object.entries(req.headers ?? {})) {
       lowerHeaders[k.toLowerCase()] = v;
@@ -607,32 +627,30 @@ export class OptimisticSheetStore {
       };
     }
 
-    const currentServerSheet: CanonicalSheet =
-      existing ?? {
-        ...incomingSheet,
-        id: targetId,
-        revision: 1,
+    if (!existing) {
+      return {
+        status: 404,
+        headers: {},
+        body: { ok: false, error: 'SHEET_NOT_FOUND' },
       };
+    }
 
     if (
-      expectedRevision !== currentServerSheet.revision ||
-      incomingSheet.revision !== currentServerSheet.revision
+      expectedRevision !== existing.revision ||
+      incomingSheet.revision !== existing.revision
     ) {
-      if (!existing) {
-        this.sheetsById.set(targetId, currentServerSheet);
-      }
       return {
         status: 409,
-        headers: { ETag: formatETagHeader(currentServerSheet.revision) },
+        headers: { ETag: formatETagHeader(existing.revision) },
         body: {
           ok: false,
           error: 'REVISION_CONFLICT',
-          serverSheet: currentServerSheet,
+          serverSheet: existing,
         },
       };
     }
 
-    const nextRevision = currentServerSheet.revision + 1;
+    const nextRevision = existing.revision + 1;
     const updatedSheet: CanonicalSheet = {
       ...incomingSheet,
       id: targetId,
