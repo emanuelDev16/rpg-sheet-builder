@@ -12,9 +12,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 jobs:
   # 1. Build e validação da Demo Web (React + Vite)
@@ -56,9 +54,6 @@ jobs:
             exit 1
           fi
 
-      - name: Configurar GitHub Pages
-        uses: actions/configure-pages@v6
-
       - name: Upload do artefato Pages
         uses: actions/upload-pages-artifact@v5
         with:
@@ -68,6 +63,10 @@ jobs:
   deploy-web:
     needs: build-web
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     concurrency:
       group: github-pages
       cancel-in-progress: false
@@ -83,6 +82,8 @@ jobs:
   build-android:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_android == true }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout do código
         uses: actions/checkout@v7
