@@ -632,20 +632,23 @@ type Token =
   | { type: 'rparen' }
   | { type: 'comma' };
 
-const ALLOWED_FUNCTIONS: Record<string, (...args: number[]) => number> = {
-  floor: (x: number) => Math.floor(x),
-  ceil: (x: number) => Math.ceil(x),
-  round: (x: number) => Math.round(x),
-  abs: (x: number) => Math.abs(x),
-  min: (...args: number[]) => {
-    if (args.length === 0) throw new Error('min() requer argumentos');
-    return Math.min(...args);
+const ALLOWED_FUNCTIONS: Record<string, (...args: number[]) => number> = Object.assign(
+  Object.create(null) as Record<string, (...args: number[]) => number>,
+  {
+    floor: (x: number) => Math.floor(x),
+    ceil: (x: number) => Math.ceil(x),
+    round: (x: number) => Math.round(x),
+    abs: (x: number) => Math.abs(x),
+    min: (...args: number[]) => {
+      if (args.length === 0) throw new Error('min() requer argumentos');
+      return Math.min(...args);
+    },
+    max: (...args: number[]) => {
+      if (args.length === 0) throw new Error('max() requer argumentos');
+      return Math.max(...args);
+    },
   },
-  max: (...args: number[]) => {
-    if (args.length === 0) throw new Error('max() requer argumentos');
-    return Math.max(...args);
-  },
-};
+);
 
 function tokenize(input: string): Token[] {
   const tokens: Token[] = [];
@@ -827,8 +830,10 @@ class Parser {
       this.consume();
       const next = this.peek();
       if (next?.type === 'lparen') {
+        if (!Object.hasOwn(ALLOWED_FUNCTIONS, tok.value)) {
+          throw new Error(`Função desconhecida: "${tok.value}"`);
+        }
         const fn = ALLOWED_FUNCTIONS[tok.value];
-        if (!fn) throw new Error(`Função desconhecida: "${tok.value}"`);
         this.consume(); // '('
         this.enterDepth();
         try {
@@ -1314,7 +1319,7 @@ export function rollDiceExpression(
   let totalDiceRolled = 0;
   let mathExpr = '';
   try {
-    mathExpr = substituted.replace(/(\d*)d(\d+)/gi, (_full, countStr: string, sidesStr: string) => {
+    mathExpr = substituted.replace(/(?<![a-zA-Z0-9_])(\d*)d(\d+)\b/gi, (_full, countStr: string, sidesStr: string) => {
       const count = countStr ? Number(countStr) : 1;
       const sides = Number(sidesStr);
       if (!Number.isInteger(count) || count < 1 || count > MAX_DICE_COUNT) {
