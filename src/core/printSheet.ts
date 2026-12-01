@@ -92,7 +92,23 @@ export interface PrintWindowLike {
   addEventListener?: (event: 'afterprint', listener: () => void) => void;
   removeEventListener?: (event: 'afterprint', listener: () => void) => void;
   setTimeout?: (handler: () => void, timeout?: number) => unknown;
+  clearTimeout?: (id: unknown) => void;
   document?: { fonts?: { ready?: Promise<unknown> } };
+}
+
+const PRINT_CLEANUP_FALLBACK_MS = 60_000;
+
+function scheduleFallbackCleanup(
+  fn: () => void,
+  ...hosts: Array<PrintWindowLike | null | undefined>
+): () => void {
+  const host = hosts.find((h) => h && typeof h.setTimeout === 'function');
+  if (host) {
+    const id = host.setTimeout!(fn, PRINT_CLEANUP_FALLBACK_MS);
+    return () => host.clearTimeout?.(id);
+  }
+  const id = globalThis.setTimeout(fn, PRINT_CLEANUP_FALLBACK_MS);
+  return () => globalThis.clearTimeout(id);
 }
 
 export interface PrintDocumentLike {
@@ -160,9 +176,12 @@ export function printActiveSheetView(
     iframe.tabIndex = -1;
 
     let cleaned = false;
+    let cancelFallbackTimer: (() => void) | null = null;
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      cancelFallbackTimer?.();
+      cancelFallbackTimer = null;
       if (doc) {
         doc.title = previousTitle;
       }
@@ -188,15 +207,15 @@ export function printActiveSheetView(
         iframeWin.addEventListener('afterprint', cleanup);
       }
       const invokePrint = () => {
+        if (cleaned) return;
         try {
           iframeWin.focus?.();
           iframeWin.print();
+        } catch {
+          cleanup();
         } finally {
-          const timerFn = iframeWin.setTimeout ?? win?.setTimeout;
-          if (typeof timerFn === 'function') {
-            timerFn(cleanup, 1500);
-          } else {
-            cleanup();
+          if (!cleaned) {
+            cancelFallbackTimer = scheduleFallbackCleanup(cleanup, win, iframeWin);
           }
         }
       };
@@ -230,9 +249,12 @@ export function printActiveSheetView(
   }
 
   let restored = false;
+  let cancelFallbackTimer: (() => void) | null = null;
   const restoreTitle = () => {
     if (restored) return;
     restored = true;
+    cancelFallbackTimer?.();
+    cancelFallbackTimer = null;
     if (doc) {
       doc.title = previousTitle;
     }
@@ -249,10 +271,8 @@ export function printActiveSheetView(
   options.onBeforePrint?.();
   try {
     win!.print();
-    if (typeof win?.setTimeout === 'function') {
-      win.setTimeout(restoreTitle, 1500);
-    } else {
-      restoreTitle();
+    if (!restored) {
+      cancelFallbackTimer = scheduleFallbackCleanup(restoreTitle, win);
     }
     return { ok: true, documentTitle: nextTitle };
   } catch (err) {
