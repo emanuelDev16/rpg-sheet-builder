@@ -72,6 +72,7 @@ import {
   updateTouchstone,
   validateSheetPayload,
 } from './sheetModel';
+import { validateSheetPayload as validateSheetPayloadDirect } from './sheetValidation';
 import { getV5BloodPotencyStats } from './formula';
 
 test('World of Darkness default sheet computes derived traits, Skill/Soak pools, and Willpower (+1 Auto Success)', () => {
@@ -1608,4 +1609,129 @@ test('Phase 3 Block 2: touchstones, meritsFlaws, and havens CRUD, schema validat
   assert.deepEqual(prefilledV5.meritsFlaws, v5.meritsFlaws);
   assert.deepEqual(prefilledV5.havens, v5.havens);
 });
+
+test('Stage 2 sheetValidation extraction & strict Schema v2 parity (xp.ledger, rollLogs, SheetField, hostile objects)', () => {
+  assert.equal(validateSheetPayload, validateSheetPayloadDirect);
+
+  const schemaRaw = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'shared/presets/schema.v2.json'), 'utf8'),
+  ) as Record<string, unknown>;
+  const AjvCtor = (Ajv2020 as unknown as { default?: typeof Ajv2020 }).default ?? Ajv2020;
+  const ajv = new AjvCtor({ allErrors: true, strict: false });
+  const applyFormats = (addFormats as unknown as { default?: typeof addFormats }).default ?? addFormats;
+  applyFormats(ajv);
+  const validateAjv = ajv.compile(schemaRaw);
+
+  const base = createWorldOfDarknessV5Sheet();
+  const baseLedgerEntry = {
+    id: 'xp_1',
+    timestamp: '2026-12-01T10:00:00Z',
+    kind: 'award',
+    delta: 5,
+    label: 'Session XP',
+  };
+  const baseLog = {
+    id: 'log_1',
+    timestamp: '2026-12-01T10:00:00Z',
+    label: 'Brawl Roll',
+    total: 2,
+    formula: '4d10',
+    breakdown: '4d10[6,8,2,3]',
+  };
+  const withFieldPatch = (patch: Record<string, unknown>) => ({
+    ...base,
+    cards: base.cards.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            fields: [
+              ...c.fields,
+              { id: 'f_test_neg', key: 'test_neg', label: 'Test', kind: 'text', ...patch },
+            ],
+          }
+        : c,
+    ),
+  });
+  const expectRejected = (payload: unknown, label: string) => {
+    assert.equal(validateAjv(payload), false, `AJV expected false for ${label}`);
+    assert.equal(validateSheetPayload(payload).valid, false, `validateSheetPayload expected false for ${label}`);
+  };
+
+  // 1. xp.ledger negative cases
+  for (const missingKey of ['id', 'timestamp', 'delta', 'label'] as const) {
+    const entry = { ...baseLedgerEntry } as Record<string, unknown>;
+    delete entry[missingKey];
+    expectRejected({ ...base, xp: { totalEarned: 5, spent: 0, ledger: [entry] } }, `xp.ledger missing ${missingKey}`);
+  }
+  const badLedgerCases: Array<[string, Record<string, unknown>]> = [
+    ['delta float', { ...baseLedgerEntry, delta: 1.5 }],
+    ['xpSpent float', { ...baseLedgerEntry, xpSpent: 2.5 }],
+    ['label > 120', { ...baseLedgerEntry, label: 'x'.repeat(121) }],
+    ['fieldId non-string', { ...baseLedgerEntry, fieldId: 123 }],
+    ['fromValue string', { ...baseLedgerEntry, fromValue: '1' }],
+    ['toValue float', { ...baseLedgerEntry, toValue: 1.5 }],
+    ['createdField string', { ...baseLedgerEntry, createdField: 'yes' }],
+    ['prevRollSpecialty number', { ...baseLedgerEntry, prevRollSpecialty: 1 }],
+  ];
+  for (const [desc, entry] of badLedgerCases) {
+    expectRejected({ ...base, xp: { totalEarned: 5, spent: 0, ledger: [entry] } }, `xp.ledger ${desc}`);
+  }
+
+  // 2. rollLogs negative cases
+  const badRollLogCases: Array<[string, Record<string, unknown>]> = [
+    ['empty id', { ...baseLog, id: '' }],
+    ['empty timestamp', { ...baseLog, timestamp: '' }],
+    ['empty label', { ...baseLog, label: '' }],
+    ['formula > 256', { ...baseLog, formula: 'x'.repeat(257) }],
+    ['breakdown > 512', { ...baseLog, breakdown: 'x'.repeat(513) }],
+    ['rolls non-array', { ...baseLog, rolls: 'not-array' }],
+    ['rolls float', { ...baseLog, rolls: [1, 2.5] }],
+    ['rolls string item', { ...baseLog, rolls: ['6'] }],
+    ['difficulty 0', { ...baseLog, difficulty: 0 }],
+    ['difficulty 11', { ...baseLog, difficulty: 11 }],
+    ['difficulty float', { ...baseLog, difficulty: 6.5 }],
+    ['difficulty string', { ...baseLog, difficulty: '6' }],
+    ['isPoolRoll string', { ...baseLog, isPoolRoll: 'true' }],
+    ['status invalid', { ...baseLog, status: 'invalid' }],
+    ['soakDamageType invalid', { ...baseLog, soakDamageType: 'fire' }],
+    ['hungerDice string', { ...baseLog, hungerDice: 'bad' }],
+    ['rerolledIndices string item', { ...baseLog, rerolledIndices: ['a'] }],
+    ['onesCount negative', { ...baseLog, onesCount: -1 }],
+    ['outcome > 80', { ...baseLog, outcome: 'x'.repeat(81) }],
+  ];
+  for (const [desc, log] of badRollLogCases) {
+    expectRejected({ ...base, rollLogs: [log] }, `rollLogs ${desc}`);
+  }
+
+  // 3. SheetField negative cases
+  const badFieldCases: Array<[string, Record<string, unknown>]> = [
+    ['columns string', { columns: 'bad' }],
+    ['columns > 4', { columns: ['a', 'b', 'c', 'd', 'e'] }],
+    ['columns non-string item', { columns: [123] }],
+    ['showPlus string', { showPlus: 'yes' }],
+    ['col2Type invalid', { col2Type: 'boolean' }],
+    ['hint number', { hint: 42 }],
+    ['hint > 240', { hint: 'x'.repeat(241) }],
+    ['placeholder boolean', { placeholder: false }],
+    ['placeholder > 240', { placeholder: 'y'.repeat(241) }],
+    ['numValue string', { numValue: '5' }],
+    ['textValue number', { textValue: 123 }],
+    ['boolValue string', { boolValue: 'true' }],
+    ['damageTrack number', { damageTrack: 1 }],
+    ['soakDamageType invalid', { soakDamageType: 'acid' }],
+    ['rollLabel > 80', { rollLabel: 'z'.repeat(81) }],
+    ['isSoak string', { isSoak: 'no' }],
+  ];
+  for (const [desc, patch] of badFieldCases) {
+    expectRejected(withFieldPatch(patch), `SheetField ${desc}`);
+  }
+
+  // 4. Hostile non-coercible object guard on newly validated enum fields
+  const hostile = { toString: 1, valueOf: 1 };
+  assert.equal(validateSheetPayload(withFieldPatch({ col2Type: hostile })).valid, false);
+  assert.equal(validateSheetPayload(withFieldPatch({ soakDamageType: hostile })).valid, false);
+  assert.equal(validateSheetPayload({ ...base, rollLogs: [{ ...baseLog, status: hostile }] }).valid, false);
+  assert.equal(validateSheetPayload({ ...base, rollLogs: [{ ...baseLog, rulePreset: hostile }] }).valid, false);
+});
+
 
