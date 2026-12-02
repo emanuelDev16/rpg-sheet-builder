@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeWorkspaceDigest,
+  createWorkspaceMirrorPayload,
   ROOM_EDIT_DEBOUNCE_MS,
   ROOM_PERIODIC_SYNC_INTERVAL_MS,
   ROOM_RETRY_INTERVAL_MS,
@@ -427,5 +428,127 @@ describe('useRoomSync controller and helpers', () => {
 
     expect(ctx.controller.getState().phase).toBe('synced');
     expect(seenAuth).toEqual([null, null]);
+  });
+
+  it('cancels pending mount editTimer when adoptRemote applies an Android mirror', async () => {
+    vi.useFakeTimers();
+    let workspace = makeWorkspace('LOCAL DEFAULT', 1);
+    let resolveInitialGet!: (res: Response) => void;
+    let putCount = 0;
+
+    const controller = createRoomSyncController({
+      initialBootstrap: {
+        updatedAtMillis: 1_000,
+        lastMirroredDigest: '',
+        baseRevisions: {},
+        dirtySystems: {},
+      },
+      hadPersistedLocal: false,
+      getWorkspace: () => workspace,
+      onAdoptRemoteWorkspace: (ws) => { workspace = ws; },
+      onConfirmRevision: (sysId, rev) => { workspace = applyConfirmedRevision(workspace, sysId, rev); },
+      onStateChange: () => {},
+      onFlash: () => {},
+      messages: { conflictFlash: () => '', syncedFlash: '', syncFailed: 'ERR', periodicFailed: 'ERR' },
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET').toUpperCase() === 'GET') {
+          return new Promise<Response>((resolve) => { resolveInitialGet = resolve; });
+        }
+        putCount += 1;
+        return makeJsonResponse(200, { ok: true, sheet: { revision: 99 } }, { ETag: '"99"' });
+      },
+      writeMeta: () => {},
+    });
+    disposers.push(() => controller.dispose());
+
+    controller.start();
+    controller.onWorkspaceChange(workspace);
+
+    const androidMirror = createWorkspaceMirrorPayload(makeWorkspace('ANDROID SHEET', 5), 5_000, 'android');
+    resolveInitialGet(makeJsonResponse(200, { ok: true, mirror: androidMirror }));
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS + 100);
+
+    expect(putCount).toBe(0);
+    expect(workspace.sheetsBySystem.wod?.characterName).toBe('ANDROID SHEET');
+    expect(workspace.sheetsBySystem.wod?.revision).toBe(5);
+    expect(controller.getState().phase).toBe('synced');
+  });
+
+  it('auto-creates missing server sheet via POST If-None-Match: * when PUT returns 404 SHEET_NOT_FOUND', async () => {
+    vi.useFakeTimers();
+    const writes: Array<{ method: string; ifMatch: string | null; ifNoneMatch: string | null }> = [];
+
+    const ctx = setupController({
+      fetchImpl: async (_input, init) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const headers = new Headers(init?.headers);
+        if (method === 'GET') {
+          return makeJsonResponse(200, { ok: true, mirror: null });
+        }
+        writes.push({
+          method,
+          ifMatch: headers.get('If-Match'),
+          ifNoneMatch: headers.get('If-None-Match'),
+        });
+        if (method === 'PUT') {
+          return makeJsonResponse(404, { ok: false, error: 'SHEET_NOT_FOUND' });
+        }
+        return makeJsonResponse(201, { ok: true, sheet: { revision: 1 } }, { ETag: '"1"' });
+      },
+    });
+
+    ctx.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.editWorkspace('NEW SHEET');
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS);
+
+    expect(writes).toEqual([
+      { method: 'PUT', ifMatch: '"1"', ifNoneMatch: null },
+      { method: 'POST', ifMatch: null, ifNoneMatch: '*' },
+    ]);
+    expect(ctx.controller.getState().phase).toBe('synced');
+    expect(ctx.controller.getMetaSnapshot().backgroundDisabled).toBe(false);
+    expect(ctx.controller.getMetaSnapshot().baseRevisions.wod).toBe(1);
+  });
+
+  it('enters conflict phase instead of silently overwriting dirty local edits on Android mirror pull', async () => {
+    let workspace = makeWorkspace('LOCAL UNSYNCED', 2);
+    const flashes: string[] = [];
+
+    const controller = createRoomSyncController({
+      initialBootstrap: {
+        updatedAtMillis: 1_000,
+        lastMirroredDigest: '',
+        baseRevisions: { wod: 2 },
+        dirtySystems: { wod: true },
+      },
+      hadPersistedLocal: true,
+      getWorkspace: () => workspace,
+      onAdoptRemoteWorkspace: (ws) => { workspace = ws; },
+      onConfirmRevision: (sysId, rev) => { workspace = applyConfirmedRevision(workspace, sysId, rev); },
+      onStateChange: () => {},
+      onFlash: (m) => flashes.push(m),
+      messages: {
+        conflictFlash: (local, server) => `CONFLICT ${local} vs ${server}`,
+        syncedFlash: 'SYNCED',
+        syncFailed: 'ERR',
+        periodicFailed: 'ERR',
+      },
+      fetchImpl: async () => {
+        const androidMirror = createWorkspaceMirrorPayload(makeWorkspace('ANDROID REMOTE', 3), 5_000, 'android');
+        return makeJsonResponse(200, { ok: true, mirror: androidMirror });
+      },
+      writeMeta: () => {},
+    });
+    disposers.push(() => controller.dispose());
+
+    controller.start();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(controller.getState().phase).toBe('conflict');
+    expect(controller.getState().conflict?.serverSheet.revision).toBe(3);
+    expect(workspace.sheetsBySystem.wod?.characterName).toBe('LOCAL UNSYNCED');
+    expect(flashes).toContain('CONFLICT 2 vs 3');
   });
 });

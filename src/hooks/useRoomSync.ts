@@ -120,6 +120,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     };
   };
   const adoptRemote = (reconciledWs: WorkspaceState, reconciledTs: number) => {
+    if (editTimer !== null) { clearTimeout(editTimer); editTimer = null; }
     const migrated = options.normalizeAdoptedWorkspace ? options.normalizeAdoptedWorkspace(reconciledWs) : reconciledWs;
     for (const [sys, s] of Object.entries(migrated.sheetsBySystem) as Array<[SystemId, WorkspaceState['sheetsBySystem'][SystemId]]>) {
       if (s) { baseRevisions[sys] = s.revision ?? 1; dirtySystems[sys] = false; }
@@ -132,14 +133,50 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     const syncedAt = now();
     setState({ phase: 'synced', nextSyncAtMillis: syncedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS, lastSyncedAtMillis: syncedAt, conflict: null });
   };
+  const enterConflict = (sysId: SystemId, conflict: NonNullable<MirrorSyncOutcome['conflict']>) => {
+    if (editTimer !== null) { clearTimeout(editTimer); editTimer = null; }
+    dirtySystems[sysId] = true;
+    persistMeta(updatedAtMillis, lastMirroredDigest);
+    setState({
+      phase: 'conflict',
+      nextSyncAtMillis: null,
+      lastSyncedAtMillis: state.lastSyncedAtMillis,
+      lastError: 'REVISION_CONFLICT',
+      conflict,
+    });
+    options.onFlash(options.messages.conflictFlash(conflict.baseRevision, conflict.serverSheet.revision));
+  };
+  const pushWorkspace = async (
+    targetWs: WorkspaceState,
+    ts: number,
+    baseRevision: number,
+    runId: number,
+    keepalive = false,
+  ): Promise<MirrorSyncOutcome> => {
+    const outcome = await mirrorWorkspaceToRoom(targetWs, {
+      updatedAtMillis: ts,
+      baseRevision,
+      keepalive,
+      fetchImpl: makeTrackedFetch(),
+      endpoint,
+    });
+    if (!disposed && runId === syncRunId && outcome.status === 404 && outcome.error === 'SHEET_NOT_FOUND') {
+      return mirrorWorkspaceToRoom(targetWs, {
+        updatedAtMillis: ts,
+        baseRevision,
+        createIfAbsent: true,
+        keepalive,
+        fetchImpl: makeTrackedFetch(),
+        endpoint,
+      });
+    }
+    return outcome;
+  };
   const handleMirrorOutcome = (targetWs: WorkspaceState, baseRevision: number, outcome: MirrorSyncOutcome, flashOnSuccess: boolean, fallbackError: string) => {
     if (outcome.status === 404 || outcome.status === 405 || outcome.status === 401) { haltBackground(outcome.status, outcome.error); return; }
     const sysId = targetWs.activeSystemId;
     if (outcome.status === 409 && outcome.conflict) {
-      dirtySystems[sysId] = true;
-      persistMeta(updatedAtMillis, lastMirroredDigest);
-      setState({ phase: 'conflict', nextSyncAtMillis: null, lastSyncedAtMillis: state.lastSyncedAtMillis, lastError: 'REVISION_CONFLICT', conflict: outcome.conflict });
-      options.onFlash(options.messages.conflictFlash(outcome.conflict.baseRevision, outcome.conflict.serverSheet.revision));
+      enterConflict(sysId, outcome.conflict);
       return;
     }
     if (outcome.ok) {
@@ -169,7 +206,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     const runId = ++syncRunId, sysId = targetWs.activeSystemId;
     const baseRevision = baseRevisions[sysId] ?? targetWs.sheetsBySystem[sysId]?.revision ?? 1;
     setState({ phase: 'syncing', nextSyncAtMillis: null, lastSyncedAtMillis: state.lastSyncedAtMillis, conflict: state.conflict });
-    const outcome = await mirrorWorkspaceToRoom(targetWs, { updatedAtMillis: ts, baseRevision, fetchImpl: makeTrackedFetch(), endpoint });
+    const outcome = await pushWorkspace(targetWs, ts, baseRevision, runId);
     if (!disposed && runId === syncRunId) handleMirrorOutcome(targetWs, baseRevision, outcome, flashOnSuccess, options.messages.syncFailed);
   };
   const fetchCheckedAndReconcile = async (hadLocalWorkspace: boolean, checkRunId?: number) => {
@@ -177,7 +214,17 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     const remoteMirror = await fetchRoomMirrorSnapshot(makeTrackedFetch((s) => { observedStatus = s; }), endpoint);
     if (disposed || (checkRunId !== undefined && checkRunId !== syncRunId)) return 'stale' as const;
     if (observedStatus === 404 || observedStatus === 405 || observedStatus === 401) { haltBackground(observedStatus); return 'halted' as const; }
-    const reconciled = reconcileWorkspaceWithMirror(options.getWorkspace(), updatedAtMillis, remoteMirror, { hadLocalWorkspace });
+    const localWs = options.getWorkspace();
+    const activeSys = localWs.activeSystemId;
+    const reconciled = reconcileWorkspaceWithMirror(localWs, updatedAtMillis, remoteMirror, {
+      hadLocalWorkspace,
+      isDirty: Boolean(dirtySystems[activeSys]),
+      baseRevision: baseRevisions[activeSys] ?? localWs.sheetsBySystem[activeSys]?.revision,
+    });
+    if (reconciled.conflict) {
+      enterConflict(activeSys, reconciled.conflict);
+      return 'conflict' as const;
+    }
     if (reconciled.adoptedRemote) { adoptRemote(reconciled.workspace, reconciled.updatedAtMillis); return 'adopted' as const; }
     return 'keep_local' as const;
   };
@@ -194,7 +241,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     if ((await fetchCheckedAndReconcile(true, runId)) !== 'keep_local') return;
     const currentWs = options.getWorkspace();
     const baseRevision = baseRevisions[currentWs.activeSystemId] ?? currentWs.sheetsBySystem[currentWs.activeSystemId]?.revision ?? 1;
-    const outcome = await mirrorWorkspaceToRoom(currentWs, { updatedAtMillis, baseRevision, fetchImpl: makeTrackedFetch(), endpoint });
+    const outcome = await pushWorkspace(currentWs, updatedAtMillis, baseRevision, runId);
     if (!disposed && runId === syncRunId) handleMirrorOutcome(currentWs, baseRevision, outcome, false, options.messages.periodicFailed);
   };
   return {
@@ -207,7 +254,13 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
       if (editTimer !== null) clearTimeout(editTimer);
       setState({ phase: 'scheduled', nextSyncAtMillis: now() + ROOM_EDIT_DEBOUNCE_MS, lastSyncedAtMillis: state.lastSyncedAtMillis });
       const ts = updatedAtMillis;
-      editTimer = setTimeout(() => { editTimer = null; void executeSync(ws, ts); }, ROOM_EDIT_DEBOUNCE_MS);
+      editTimer = setTimeout(() => {
+        editTimer = null;
+        const latestWs = options.getWorkspace();
+        if (computeWorkspaceDigest(latestWs) !== lastMirroredDigest) {
+          void executeSync(latestWs, ts);
+        }
+      }, ROOM_EDIT_DEBOUNCE_MS);
     },
     async flushOnPageHide() {
       if (disposed || backgroundDisabled) return;
@@ -221,7 +274,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
       const runId = ++syncRunId;
       inFlightFlushDigest = digest;
       try {
-        const outcome = await mirrorWorkspaceToRoom(ws, { updatedAtMillis, baseRevision, keepalive, fetchImpl: makeTrackedFetch(), endpoint });
+        const outcome = await pushWorkspace(ws, updatedAtMillis, baseRevision, runId, keepalive);
         if (!disposed && runId === syncRunId) handleMirrorOutcome(ws, baseRevision, outcome, false, options.messages.syncFailed);
       } finally {
         if (inFlightFlushDigest === digest) inFlightFlushDigest = null;
