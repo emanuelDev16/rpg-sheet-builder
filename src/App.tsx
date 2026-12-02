@@ -61,16 +61,7 @@ import {
   updateTouchstone,
   WorkspaceState,
 } from './core/sheetModel';
-import {
-  computeWorkspaceDigest,
-  fetchRoomMirrorSnapshot,
-  mirrorWorkspaceToRoom,
-  reconcileWorkspaceWithMirror,
-  ROOM_EDIT_DEBOUNCE_MS,
-  ROOM_PERIODIC_SYNC_INTERVAL_MS,
-  ROOM_RETRY_INTERVAL_MS,
-  RoomSyncIndicatorState,
-} from './core/roomSync';
+import { applyConfirmedRevision, resolveKeepImportSheetId, useRoomSync } from './hooks/useRoomSync';
 import {
   type DiceRollResult,
   evaluateFormula,
@@ -121,7 +112,6 @@ import {
   loadInitialWorkspaceBootstrap,
   SuspenseResource,
   withSafeXpState,
-  writeRoomSyncLocalMeta,
 } from './core/workspaceHydration';
 import { filterCardsByQuery } from './core/sheetSearch';
 import { isOfficialVampireSheet } from './core/wodSkillsCatalog';
@@ -373,36 +363,52 @@ function HydratedAppWorkspace({
           pendingCount: 0,
         },
   );
-  const [roomSyncState, setRoomSyncState] = useState<RoomSyncIndicatorState>(() => ({
-    phase: 'synced',
-    nextSyncAtMillis: Date.now() + ROOM_PERIODIC_SYNC_INTERVAL_MS,
-    lastSyncedAtMillis: hydrated.bootstrap.lastMirroredDigest
-      ? hydrated.bootstrap.updatedAtMillis
-      : null,
-  }));
-
   const t = useMemo(() => getTranslations(language), [language]);
 
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
   const persistedSheetsRef = useRef<CharacterSheetState[]>(persistedSheets);
   persistedSheetsRef.current = persistedSheets;
-  const updatedAtRef = useRef(hydrated.bootstrap.updatedAtMillis);
-  const lastMirroredDigestRef = useRef(hydrated.bootstrap.lastMirroredDigest);
-  const baseRevisionsRef = useRef<Partial<Record<SystemId, number>>>(
-    hydrated.bootstrap.baseRevisions,
-  );
-  const dirtySystemsRef = useRef<Partial<Record<SystemId, boolean>>>(
-    hydrated.bootstrap.dirtySystems,
-  );
-  const hydratedRemoteRef = useRef(false);
-  const hadPersistedLocalRef = useRef(hydrated.hadPersistedLocal);
   const skipNextIdbScheduleRef = useRef(true);
   const sheetsStoreRef = useRef(sheetsStore);
   sheetsStoreRef.current = sheetsStore;
   const debouncedSaverRef = useRef<DebouncedSheetSaver | null>(null);
-  const editDebounceTimerRef = useRef<number | null>(null);
-  const syncRunIdRef = useRef(0);
+
+  const triggerFlash = (msg: string) => {
+    setFlashMessage(msg);
+    window.setTimeout(() => {
+      setFlashMessage((curr) => (curr === msg ? null : curr));
+    }, 2400);
+  };
+
+  const { roomSyncState, markSystemDirty, forceRoomSync } = useRoomSync({
+    workspace,
+    workspaceRef,
+    initialBootstrap: hydrated.bootstrap,
+    hadPersistedLocal: hydrated.hadPersistedLocal,
+    t,
+    triggerFlash,
+    normalizeAdoptedWorkspace: (ws) => {
+      const adoptedActive = ws.sheetsBySystem[ws.activeSystemId];
+      return adoptedActive
+        ? {
+            ...ws,
+            sheetsBySystem: {
+              ...ws.sheetsBySystem,
+              [ws.activeSystemId]: withSafeXpState(adoptedActive),
+            },
+          }
+        : ws;
+    },
+    onAdoptRemoteWorkspace: (adopted) => {
+      workspaceRef.current = adopted;
+      setWorkspace(adopted);
+    },
+    onConfirmRevision: (sysId, confirmedRevision) => {
+      workspaceRef.current = applyConfirmedRevision(workspaceRef.current, sysId, confirmedRevision);
+      setWorkspace((prev) => applyConfirmedRevision(prev, sysId, confirmedRevision));
+    },
+  });
 
   const activeSystemId = workspace.activeSystemId;
   const sheet = useMemo(
@@ -501,9 +507,7 @@ function HydratedAppWorkspace({
         createPresetBySystemId(sysId);
       const rawNext =
         typeof updater === 'function' ? updater(currentSheet) : updater;
-      const baseRev = baseRevisionsRef.current[sysId] ?? currentSheet.revision ?? 1;
-      baseRevisionsRef.current[sysId] = baseRev;
-      dirtySystemsRef.current[sysId] = true;
+      const baseRev = markSystemDirty(sysId, currentSheet.revision);
       const nextSheet = {
         ...touchSheetMetadata(rawNext),
         revision: baseRev,
@@ -531,280 +535,6 @@ function HydratedAppWorkspace({
       activeSystemId: sysId,
     });
   }, [workspace]);
-
-  const executeRoomSync = async (
-    targetWorkspace: WorkspaceState,
-    timestamp: number,
-    options: { flashOnSuccess?: boolean } = {},
-  ) => {
-    const runId = ++syncRunIdRef.current;
-    const sysId = targetWorkspace.activeSystemId;
-    const targetSheet = targetWorkspace.sheetsBySystem[sysId];
-    const baseRevision = baseRevisionsRef.current[sysId] ?? targetSheet?.revision ?? 1;
-
-    setRoomSyncState((prev) => ({
-      phase: 'syncing',
-      nextSyncAtMillis: null,
-      lastSyncedAtMillis: prev.lastSyncedAtMillis,
-      conflict: prev.conflict,
-    }));
-
-    const outcome = await mirrorWorkspaceToRoom(targetWorkspace, {
-      updatedAtMillis: timestamp,
-      baseRevision,
-    });
-    if (runId !== syncRunIdRef.current) {
-      return;
-    }
-
-    if (outcome.status === 409 && outcome.conflict) {
-      dirtySystemsRef.current[sysId] = true;
-      setRoomSyncState((prev) => ({
-        phase: 'conflict',
-        nextSyncAtMillis: null,
-        lastSyncedAtMillis: prev.lastSyncedAtMillis,
-        lastError: 'REVISION_CONFLICT',
-        conflict: outcome.conflict,
-      }));
-      triggerFlash(
-        t.t('app.roomConflictFlash', {
-          local: outcome.conflict.baseRevision,
-          server: outcome.conflict.serverSheet.revision,
-        }),
-      );
-      return;
-    }
-
-    const latestDigest = computeWorkspaceDigest(workspaceRef.current);
-    if (outcome.ok) {
-      const confirmedRevision = outcome.confirmedRevision ?? baseRevision + 1;
-      baseRevisionsRef.current[sysId] = confirmedRevision;
-      dirtySystemsRef.current[sysId] = latestDigest !== outcome.digest;
-      lastMirroredDigestRef.current = outcome.digest;
-      writeRoomSyncLocalMeta({
-        updatedAtMillis: outcome.updatedAtMillis,
-        lastMirroredDigest: outcome.digest,
-        baseRevisions: baseRevisionsRef.current,
-        dirtySystems: dirtySystemsRef.current,
-      });
-      if (latestDigest === outcome.digest) {
-        const completedAt = Date.now();
-        setRoomSyncState({
-          phase: 'synced',
-          nextSyncAtMillis: completedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS,
-          lastSyncedAtMillis: completedAt,
-          conflict: null,
-        });
-      }
-      if (options.flashOnSuccess) {
-        triggerFlash(t.statusBar.roomSyncedFlash);
-      }
-    } else if (latestDigest === outcome.digest) {
-      setRoomSyncState((prev) => ({
-        phase: 'error',
-        nextSyncAtMillis: Date.now() + ROOM_RETRY_INTERVAL_MS,
-        lastSyncedAtMillis: prev.lastSyncedAtMillis,
-        lastError: outcome.error ?? t.t('app.roomSyncFailed'),
-        conflict: null,
-      }));
-    }
-  };
-
-  // Reconcile Room mirror asynchronously after Suspense IndexedDB hydration completes
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const remoteMirror = await fetchRoomMirrorSnapshot();
-      if (cancelled) return;
-      hydratedRemoteRef.current = true;
-      const reconciled = reconcileWorkspaceWithMirror(
-        workspaceRef.current,
-        updatedAtRef.current,
-        remoteMirror,
-        { hadLocalWorkspace: hadPersistedLocalRef.current },
-      );
-      if (reconciled.adoptedRemote) {
-        const adoptedActive = reconciled.workspace.sheetsBySystem[reconciled.workspace.activeSystemId];
-        const migratedWorkspace: WorkspaceState = adoptedActive
-          ? {
-              ...reconciled.workspace,
-              sheetsBySystem: {
-                ...reconciled.workspace.sheetsBySystem,
-                [reconciled.workspace.activeSystemId]: withSafeXpState(adoptedActive),
-              },
-            }
-          : reconciled.workspace;
-        const adoptedDigest = computeWorkspaceDigest(migratedWorkspace);
-        updatedAtRef.current = reconciled.updatedAtMillis;
-        lastMirroredDigestRef.current = adoptedDigest;
-        writeRoomSyncLocalMeta({
-          updatedAtMillis: reconciled.updatedAtMillis,
-          lastMirroredDigest: adoptedDigest,
-        });
-        setWorkspace(migratedWorkspace);
-        const syncedAt = Date.now();
-        setRoomSyncState({
-          phase: 'synced',
-          nextSyncAtMillis: syncedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS,
-          lastSyncedAtMillis: syncedAt,
-        });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Automatically mirror every workspace change into Android Room database (WebView bridge + /api/workspace-sync)
-  useEffect(() => {
-    const digest = computeWorkspaceDigest(workspace);
-    if (digest === lastMirroredDigestRef.current) {
-      return;
-    }
-
-    const nextTimestamp = Math.max(Date.now(), updatedAtRef.current + 1);
-    updatedAtRef.current = nextTimestamp;
-    writeRoomSyncLocalMeta({
-      updatedAtMillis: nextTimestamp,
-      lastMirroredDigest: lastMirroredDigestRef.current,
-    });
-
-    if (editDebounceTimerRef.current !== null) {
-      window.clearTimeout(editDebounceTimerRef.current);
-      editDebounceTimerRef.current = null;
-    }
-
-    setRoomSyncState((prev) => ({
-      phase: 'scheduled',
-      nextSyncAtMillis: Date.now() + ROOM_EDIT_DEBOUNCE_MS,
-      lastSyncedAtMillis: prev.lastSyncedAtMillis,
-    }));
-
-    const timerId = window.setTimeout(() => {
-      editDebounceTimerRef.current = null;
-      void executeRoomSync(workspace, nextTimestamp);
-    }, ROOM_EDIT_DEBOUNCE_MS);
-    editDebounceTimerRef.current = timerId;
-
-    return () => {
-      window.clearTimeout(timerId);
-      if (editDebounceTimerRef.current === timerId) {
-        editDebounceTimerRef.current = null;
-      }
-    };
-  }, [workspace]);
-
-  // Periodic Room Database checkpoint & automatic retry scheduler
-  useEffect(() => {
-    if (
-      (roomSyncState.phase !== 'synced' && roomSyncState.phase !== 'error') ||
-      roomSyncState.nextSyncAtMillis === null
-    ) {
-      return;
-    }
-
-    const delayMs = Math.max(100, roomSyncState.nextSyncAtMillis - Date.now());
-    const timerId = window.setTimeout(() => {
-      const currentDigest = computeWorkspaceDigest(workspaceRef.current);
-      if (currentDigest !== lastMirroredDigestRef.current || roomSyncState.phase === 'error') {
-        const nextTs = Math.max(Date.now(), updatedAtRef.current + 1);
-        updatedAtRef.current = nextTs;
-        void executeRoomSync(workspaceRef.current, nextTs);
-        return;
-      }
-
-      void (async () => {
-        const runId = ++syncRunIdRef.current;
-        setRoomSyncState((prev) => ({
-          phase: 'syncing',
-          nextSyncAtMillis: null,
-          lastSyncedAtMillis: prev.lastSyncedAtMillis,
-        }));
-
-        const remoteMirror = await fetchRoomMirrorSnapshot();
-        if (runId !== syncRunIdRef.current) return;
-
-        const reconciled = reconcileWorkspaceWithMirror(
-          workspaceRef.current,
-          updatedAtRef.current,
-          remoteMirror,
-          { hadLocalWorkspace: true },
-        );
-        if (reconciled.adoptedRemote) {
-          const adoptedDigest = computeWorkspaceDigest(reconciled.workspace);
-          updatedAtRef.current = reconciled.updatedAtMillis;
-          lastMirroredDigestRef.current = adoptedDigest;
-          writeRoomSyncLocalMeta({
-            updatedAtMillis: reconciled.updatedAtMillis,
-            lastMirroredDigest: adoptedDigest,
-          });
-          setWorkspace(reconciled.workspace);
-          const syncedAt = Date.now();
-          setRoomSyncState({
-            phase: 'synced',
-            nextSyncAtMillis: syncedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS,
-            lastSyncedAtMillis: syncedAt,
-          });
-          return;
-        }
-
-        const outcome = await mirrorWorkspaceToRoom(workspaceRef.current, {
-          updatedAtMillis: updatedAtRef.current,
-        });
-        if (runId !== syncRunIdRef.current) return;
-
-        if (outcome.ok) {
-          const syncedAt = Date.now();
-          setRoomSyncState({
-            phase: 'synced',
-            nextSyncAtMillis: syncedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS,
-            lastSyncedAtMillis: syncedAt,
-          });
-        } else {
-          setRoomSyncState((prev) => ({
-            phase: 'error',
-            nextSyncAtMillis: Date.now() + ROOM_RETRY_INTERVAL_MS,
-            lastSyncedAtMillis: prev.lastSyncedAtMillis,
-            lastError: outcome.error ?? t.t('app.roomPeriodicFailed'),
-          }));
-        }
-      })();
-    }, delayMs);
-
-    return () => window.clearTimeout(timerId);
-  }, [roomSyncState.phase, roomSyncState.nextSyncAtMillis]);
-
-  // Flush pending workspace mirror cleanly when page hides or closes
-  useEffect(() => {
-    const flushPendingMirror = () => {
-      const currentDigest = computeWorkspaceDigest(workspaceRef.current);
-      if (currentDigest === lastMirroredDigestRef.current) return;
-      const flushTimestamp = Math.max(Date.now(), updatedAtRef.current + 1);
-      updatedAtRef.current = flushTimestamp;
-      lastMirroredDigestRef.current = currentDigest;
-      writeRoomSyncLocalMeta({
-        updatedAtMillis: flushTimestamp,
-        lastMirroredDigest: currentDigest,
-      });
-      void mirrorWorkspaceToRoom(workspaceRef.current, {
-        updatedAtMillis: flushTimestamp,
-        keepalive: true,
-      });
-    };
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        flushPendingMirror();
-      }
-    };
-
-    window.addEventListener('pagehide', flushPendingMirror);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('pagehide', flushPendingMirror);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [lastMirroredDigestRef, updatedAtRef, workspaceRef]);
 
   useEffect(() => {
     return () => {
@@ -840,13 +570,6 @@ function HydratedAppWorkspace({
       setDiceAudioMuted(next);
       return next;
     });
-  };
-
-  const triggerFlash = (msg: string) => {
-    setFlashMessage(msg);
-    window.setTimeout(() => {
-      setFlashMessage((curr) => (curr === msg ? null : curr));
-    }, 2400);
   };
 
   const evaluation = useMemo(() => evaluateSheet(sheet), [sheet]);
@@ -1721,9 +1444,7 @@ function HydratedAppWorkspace({
   ) => {
     void flushLocalPersistence();
     const existingTarget = workspaceRef.current.sheetsBySystem[targetSystemId];
-    const baseRev = baseRevisionsRef.current[targetSystemId] ?? existingTarget?.revision ?? 1;
-    baseRevisionsRef.current[targetSystemId] = baseRev;
-    dirtySystemsRef.current[targetSystemId] = true;
+    const baseRev = markSystemDirty(targetSystemId, existingTarget?.revision);
 
     const customName = identity?.characterName?.trim() || identity?.name?.trim() || '';
     const baseFresh = createNewSheetForSystem(targetSystemId, {
@@ -1806,9 +1527,7 @@ function HydratedAppWorkspace({
     void flushLocalPersistence();
     const targetSystemId: SystemId = 'wod';
     const existingTarget = workspaceRef.current.sheetsBySystem[targetSystemId];
-    const baseRev = baseRevisionsRef.current[targetSystemId] ?? existingTarget?.revision ?? 1;
-    baseRevisionsRef.current[targetSystemId] = baseRev;
-    dirtySystemsRef.current[targetSystemId] = true;
+    const baseRev = markSystemDirty(targetSystemId, existingTarget?.revision);
 
     const defaultId = resolveSheetRecordId(builtSheet);
     const hasCollision =
@@ -1920,7 +1639,7 @@ function HydratedAppWorkspace({
   };
 
   const handleDeleteHomeSheet = async (sheetId: string) => {
-    debouncedSaverRef.current?.cancelPending(sheetId);
+    await debouncedSaverRef.current?.cancelPendingAndAwait(sheetId);
     await sheetsStoreRef.current.deleteSheet(sheetId);
     const remaining = (await sheetsStoreRef.current.listSheets()).filter(
       (item) => resolveSheetRecordId(item) !== sheetId,
@@ -1993,9 +1712,7 @@ function HydratedAppWorkspace({
   const handleLoadPreset = (presetId: SystemId) => {
     void flushLocalPersistence();
     const existingTarget = workspaceRef.current.sheetsBySystem[presetId];
-    const baseRev = baseRevisionsRef.current[presetId] ?? existingTarget?.revision ?? 1;
-    baseRevisionsRef.current[presetId] = baseRev;
-    dirtySystemsRef.current[presetId] = true;
+    const baseRev = markSystemDirty(presetId, existingTarget?.revision);
 
     const fresh: CharacterSheetState = {
       ...createPresetBySystemId(presetId),
@@ -3011,15 +2728,7 @@ function HydratedAppWorkspace({
                   });
                 })();
               }}
-              onForceRoomSync={() => {
-                if (editDebounceTimerRef.current !== null) {
-                  window.clearTimeout(editDebounceTimerRef.current);
-                  editDebounceTimerRef.current = null;
-                }
-                const nextTs = Math.max(Date.now(), updatedAtRef.current + 1);
-                updatedAtRef.current = nextTs;
-                void executeRoomSync(workspaceRef.current, nextTs, { flashOnSuccess: true });
-              }}
+              onForceRoomSync={forceRoomSync}
             />
           </div>
 
@@ -3090,23 +2799,30 @@ function HydratedAppWorkspace({
           const nextMap: Partial<Record<SystemId, CharacterSheetState>> = {
             ...workspaceRef.current.sheetsBySystem,
           };
+          const existingIds = new Set<string>(
+            persistedSheetsRef.current.map((item) => resolveSheetRecordId(item)),
+          );
+          for (const wsSheet of Object.values(nextMap)) {
+            if (wsSheet) existingIds.add(resolveSheetRecordId(wsSheet));
+          }
           let lastSystemId: SystemId = workspaceRef.current.activeSystemId;
 
           for (const rawNext of importedSheets) {
             const normalized = withSafeXpState(rawNext);
             const nextSys = detectSystemId(normalized);
             const baseId = resolveSheetRecordId(normalized);
-            const hasExisting = Boolean(nextMap[nextSys]);
+            const hasExistingInSystem = Boolean(nextMap[nextSys]);
             const resolvedId =
-              importMode === 'keep' && hasExisting
-                ? `${baseId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+              importMode === 'keep'
+                ? resolveKeepImportSheetId(baseId, existingIds)
                 : baseId;
+            existingIds.add(resolvedId);
             const sheetToPersist: CharacterSheetState = {
               ...normalized,
               id: resolvedId,
             };
             await sheetsStoreRef.current.saveSheet(sheetToPersist);
-            if (importMode === 'overwrite' || !hasExisting) {
+            if (importMode === 'overwrite' || !hasExistingInSystem) {
               nextMap[nextSys] = sheetToPersist;
             }
             lastSystemId = nextSys;
@@ -3123,7 +2839,7 @@ function HydratedAppWorkspace({
           triggerFlash(t.t('app.jsonImported'));
         }}
         onRestoreSnapshot={async (snapshotId) => {
-          debouncedSaverRef.current?.cancelPending();
+          await debouncedSaverRef.current?.cancelPendingAndAwait();
           const restored = await sheetsStoreRef.current.restoreWorkspaceSnapshot(snapshotId);
           const restoredMap: Partial<Record<SystemId, CharacterSheetState>> = {};
           for (const item of restored) {
