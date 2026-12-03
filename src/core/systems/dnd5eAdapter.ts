@@ -14,6 +14,7 @@ export const dnd5eAdapter: SystemAdapter = {
     supportsPoolComposer: false,
     supportsD20Advantage: true,
     supportsStructuredDossier: false,
+    supportsRelationshipMap: false,
     supportsPaperSheet: true,
   }),
   paperLayout: 'dnd5e',

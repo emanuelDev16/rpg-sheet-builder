@@ -299,6 +299,43 @@ export interface HavenEntry {
   notes?: string;
 }
 
+export type RelationshipNodeKind =
+  | 'pc'
+  | 'sire'
+  | 'touchstone'
+  | 'coterie'
+  | 'ally'
+  | 'contact'
+  | 'mawla'
+  | 'rival'
+  | 'other';
+
+export type RelationshipEdgeTone = 'bond' | 'neutral' | 'strain' | 'hostile';
+
+export interface RelationshipNode {
+  id: string;
+  label: string;
+  kind: RelationshipNodeKind;
+  role?: string;
+  notes?: string;
+  x: number;
+  y: number;
+}
+
+export interface RelationshipEdge {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  label: string;
+  tone: RelationshipEdgeTone;
+  directional?: boolean;
+}
+
+export interface RelationshipMapData {
+  nodes: RelationshipNode[];
+  edges: RelationshipEdge[];
+}
+
 export interface XpLedgerEntry {
   id: string;
   timestamp: string;
@@ -342,6 +379,7 @@ export interface CharacterSheetState {
   touchstones?: TouchstoneEntry[];
   meritsFlaws?: MeritFlawEntry[];
   havens?: HavenEntry[];
+  relationshipMap?: RelationshipMapData;
   dnd5eState?: Dnd5eState;
   cyberpunkState?: CyberpunkState;
   cards: SheetCard[];

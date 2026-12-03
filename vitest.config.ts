@@ -20,6 +20,7 @@ export const NODE_TEST_FILES = [
   'src/core/systems/registry.test.ts',
   'src/core/wodAdvantagesCatalog.test.ts',
   'src/core/wodClansDisciplinesCatalog.test.ts',
+  'src/core/wodRelationshipMap.test.ts',
   'src/core/wodSkillsCatalog.test.ts',
   'src/core/workspaceHydration.test.ts',
   'src/core/xpSystem.test.ts',

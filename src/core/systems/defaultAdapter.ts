@@ -11,6 +11,7 @@ export const defaultAdapter: SystemAdapter = {
     supportsPoolComposer: false,
     supportsD20Advantage: false,
     supportsStructuredDossier: false,
+    supportsRelationshipMap: false,
     supportsPaperSheet: true,
   }),
   paperLayout: 'generic',

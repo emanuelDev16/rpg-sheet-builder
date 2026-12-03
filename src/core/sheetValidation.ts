@@ -109,6 +109,7 @@ const ROOT_SHEET_KEYS = new Set([
   'touchstones',
   'meritsFlaws',
   'havens',
+  'relationshipMap',
   'dnd5eState',
   'cyberpunkState',
   'tabs',
@@ -140,6 +141,28 @@ const ROLL_LOG_BOOL_KEYS = [
 const TOUCHSTONE_KEYS = new Set(['id', 'conviction', 'touchstone', 'notes']);
 const MERIT_FLAW_KEYS = new Set(['id', 'kind', 'name', 'rating', 'notes', 'catalogId']);
 const HAVEN_KEYS = new Set(['id', 'name', 'location', 'rating', 'traits', 'notes']);
+const RELATIONSHIP_MAP_KEYS = new Set(['nodes', 'edges']);
+const RELATIONSHIP_NODE_KEYS = new Set(['id', 'label', 'kind', 'role', 'notes', 'x', 'y']);
+const RELATIONSHIP_EDGE_KEYS = new Set([
+  'id',
+  'sourceId',
+  'targetId',
+  'label',
+  'tone',
+  'directional',
+]);
+const RELATIONSHIP_NODE_KINDS = new Set([
+  'pc',
+  'sire',
+  'touchstone',
+  'coterie',
+  'ally',
+  'contact',
+  'mawla',
+  'rival',
+  'other',
+]);
+const RELATIONSHIP_EDGE_TONES = new Set(['bond', 'neutral', 'strain', 'hostile']);
 const CARD_KEYS = new Set(['id', 'tab', 'code', 'title', 'colSpan', 'fields']);
 const FIELD_KEYS = new Set([
   'id',
@@ -389,6 +412,18 @@ function checkBool(val: unknown, path: string, errors: string[], optional = fals
   if (optional && val === undefined) return;
   if (typeof val !== 'boolean') {
     errors.push(`${path}: deve ser booleano.`);
+  }
+}
+
+function checkFiniteNumber(
+  val: unknown,
+  path: string,
+  errors: string[],
+  min: number,
+  max: number,
+): void {
+  if (typeof val !== 'number' || !Number.isFinite(val) || val < min || val > max) {
+    errors.push(`${path}: deve ser número finito entre ${min} e ${max}.`);
   }
 }
 
@@ -808,6 +843,41 @@ export function validateSheetPayload(data: unknown): SheetPayloadValidationResul
         }
         checkStr(item.notes, `${hPath}.notes`, errors, { max: 500, optional: true });
       });
+    }
+  }
+
+  if (data.relationshipMap !== undefined) {
+    const rm = data.relationshipMap;
+    if (checkPlainObject(rm, '$.relationshipMap', RELATIONSHIP_MAP_KEYS, errors)) {
+      if (!Array.isArray(rm.nodes) || rm.nodes.length > 40) {
+        errors.push('$.relationshipMap.nodes: esperado array com até 40 nós.');
+      } else {
+        rm.nodes.forEach((node, nIdx) => {
+          const np = `$.relationshipMap.nodes[${nIdx}]`;
+          if (!checkPlainObject(node, np, RELATIONSHIP_NODE_KEYS, errors)) return;
+          checkStr(node.id, `${np}.id`, errors, { min: 1, max: 64 });
+          checkStr(node.label, `${np}.label`, errors, { min: 1, max: 80 });
+          checkEnum(node.kind, `${np}.kind`, RELATIONSHIP_NODE_KINDS, errors);
+          checkStr(node.role, `${np}.role`, errors, { max: 80, optional: true });
+          checkStr(node.notes, `${np}.notes`, errors, { max: 300, optional: true });
+          checkFiniteNumber(node.x, `${np}.x`, errors, 0, 1000);
+          checkFiniteNumber(node.y, `${np}.y`, errors, 0, 700);
+        });
+      }
+      if (!Array.isArray(rm.edges) || rm.edges.length > 80) {
+        errors.push('$.relationshipMap.edges: esperado array com até 80 arestas.');
+      } else {
+        rm.edges.forEach((edge, eIdx) => {
+          const ep = `$.relationshipMap.edges[${eIdx}]`;
+          if (!checkPlainObject(edge, ep, RELATIONSHIP_EDGE_KEYS, errors)) return;
+          checkStr(edge.id, `${ep}.id`, errors, { min: 1, max: 64 });
+          checkStr(edge.sourceId, `${ep}.sourceId`, errors, { min: 1, max: 64 });
+          checkStr(edge.targetId, `${ep}.targetId`, errors, { min: 1, max: 64 });
+          checkStr(edge.label, `${ep}.label`, errors, { min: 1, max: 60 });
+          checkEnum(edge.tone, `${ep}.tone`, RELATIONSHIP_EDGE_TONES, errors);
+          checkBool(edge.directional, `${ep}.directional`, errors, true);
+        });
+      }
     }
   }
 

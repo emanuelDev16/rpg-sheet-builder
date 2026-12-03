@@ -26,6 +26,7 @@ export interface SystemCapabilities {
   supportsD20Advantage: boolean;
   supportsExplodingD10?: boolean;
   supportsStructuredDossier: boolean;
+  supportsRelationshipMap: boolean;
   supportsPaperSheet: boolean;
 }
 
