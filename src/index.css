@@ -3273,3 +3273,234 @@ div:has(> [data-testid="home-rules-drawer"]) {
     border-color: GrayText !important;
   }
 }
+
+/* ============================================================================
+   WOD RELATIONSHIP MAP (Tri-tema: light / dark / eink + forced-colors)
+   ============================================================================ */
+.wod-relmap-btn,
+.wod-relmap-mode-btn {
+  font-family: var(--font-mono);
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-btn);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wod-relmap-mode-btn {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.wod-relmap-mode-btn + .wod-relmap-mode-btn {
+  border-left: var(--border-width) solid var(--border-color);
+}
+
+.wod-relmap-btn:hover,
+.wod-relmap-mode-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.wod-relmap-btn.is-primary,
+.wod-relmap-mode-btn.is-active {
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+}
+
+.wod-relmap-btn.is-primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.wod-relmap-btn.is-danger {
+  border-color: var(--accent-danger);
+  color: var(--accent-danger);
+}
+
+.wod-relmap-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wod-relmap-btn:focus-visible,
+.wod-relmap-mode-btn:focus-visible,
+.wod-relmap-node:focus-visible,
+.wod-relmap-edge-label:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.wod-relmap-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+  touch-action: none;
+}
+
+.wod-relmap-edge {
+  fill: none;
+  stroke-width: 2.25;
+}
+
+.wod-relmap-edge-bond {
+  stroke: var(--accent-primary);
+}
+
+.wod-relmap-edge-neutral {
+  stroke: var(--ink-secondary);
+}
+
+.wod-relmap-edge-strain {
+  stroke: var(--ink-muted);
+}
+
+.wod-relmap-edge-hostile {
+  stroke: var(--accent-danger);
+  stroke-width: 1.75;
+}
+
+.wod-relmap-edge-label {
+  cursor: pointer;
+}
+
+.wod-relmap-edge-label rect {
+  fill: var(--bg-strip);
+  stroke: var(--border-color);
+  stroke-width: 1.25;
+}
+
+.wod-relmap-edge-label text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  fill: var(--ink-primary);
+}
+
+.wod-relmap-node {
+  cursor: grab;
+}
+
+.wod-relmap-node rect {
+  fill: var(--bg-card);
+  stroke: var(--border-color);
+  stroke-width: 1.75;
+}
+
+.wod-relmap-node.is-pc rect {
+  fill: var(--bg-strip);
+  stroke: var(--accent-primary);
+  stroke-width: 2.5;
+}
+
+.wod-relmap-node.is-selected rect {
+  stroke: var(--accent-primary);
+  stroke-width: 3;
+}
+
+.wod-relmap-node-title {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  fill: var(--ink-primary);
+}
+
+.wod-relmap-node-kind {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  fill: var(--ink-muted);
+  text-transform: uppercase;
+}
+
+.wod-relmap-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  background-color: var(--bg-strip);
+  border-top: var(--border-width) solid var(--border-color);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.wod-relmap-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wod-relmap-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  background-color: var(--bg-card-alt);
+  border: var(--border-width) solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+@media (max-width: 767px) {
+  .wod-relmap-root input,
+  .wod-relmap-root select,
+  .wod-relmap-root textarea {
+    font-size: 16px !important;
+  }
+}
+
+[data-theme="eink"] .wod-relmap-root,
+[data-theme="eink"] .wod-relmap-root * {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+[data-theme="eink"] .wod-relmap-btn,
+[data-theme="eink"] .wod-relmap-mode-btn {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
+[data-theme="eink"] .wod-relmap-edge-bond,
+[data-theme="eink"] .wod-relmap-edge-neutral,
+[data-theme="eink"] .wod-relmap-edge-strain,
+[data-theme="eink"] .wod-relmap-edge-hostile {
+  stroke: var(--ink-primary);
+}
+
+@media (forced-colors: active) {
+  .wod-relmap-btn,
+  .wod-relmap-mode-btn {
+    border: 1px solid ButtonText !important;
+  }
+
+  .wod-relmap-node rect,
+  .wod-relmap-edge-label rect {
+    fill: Canvas !important;
+    stroke: CanvasText !important;
+  }
+
+  .wod-relmap-node.is-selected rect {
+    stroke: Highlight !important;
+  }
+
+  .wod-relmap-edge {
+    stroke: CanvasText !important;
+  }
+}
