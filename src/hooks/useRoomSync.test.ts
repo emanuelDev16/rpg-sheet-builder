@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computeWorkspaceDigest,
   createWorkspaceMirrorPayload,
+  reconcileWorkspaceWithMirror,
   ROOM_EDIT_DEBOUNCE_MS,
   ROOM_PERIODIC_SYNC_INTERVAL_MS,
   ROOM_RETRY_INTERVAL_MS,
   type RoomSyncIndicatorState,
   type RoomSyncLocalMeta,
 } from '../core/roomSync';
-import { createDefaultSheet, type WorkspaceState } from '../core/sheetModel';
+import { createDefaultSheet, createPresetBySystemId, type WorkspaceState } from '../core/sheetModel';
 import { resolveSheetRecordId } from '../core/sheetsStore';
 import {
   applyConfirmedRevision,
@@ -550,5 +551,152 @@ describe('useRoomSync controller and helpers', () => {
     expect(controller.getState().conflict?.serverSheet.revision).toBe(3);
     expect(workspace.sheetsBySystem.wod?.characterName).toBe('LOCAL UNSYNCED');
     expect(flashes).toContain('CONFLICT 2 vs 3');
+  });
+
+  it('preserves conflict phase across edits and pagehide until explicit forceSync', async () => {
+    vi.useFakeTimers();
+    let putCalls = 0;
+    const ctx = setupController({
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET').toUpperCase() === 'GET') {
+          return makeJsonResponse(200, { ok: true, mirror: null });
+        }
+        putCalls += 1;
+        if (putCalls === 1) {
+          return makeJsonResponse(409, {
+            ok: false,
+            error: 'REVISION_CONFLICT',
+            serverSheet: {
+              ...createWorkspaceMirrorPayload(makeWorkspace('SERVER', 3), 2_000, 'android').sheet!,
+              revision: 3,
+            },
+          });
+        }
+        return makeJsonResponse(200, { ok: true, sheet: { revision: 4 } }, { ETag: '"4"' });
+      },
+    });
+
+    ctx.controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    ctx.editWorkspace('LOCAL EDIT 1');
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS);
+    expect(ctx.controller.getState().phase).toBe('conflict');
+    expect(putCalls).toBe(1);
+
+    ctx.editWorkspace('LOCAL EDIT 2');
+    await ctx.controller.flushOnPageHide();
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS + 100);
+
+    expect(putCalls).toBe(1);
+    expect(ctx.controller.getState().phase).toBe('conflict');
+    expect(ctx.controller.getState().conflict?.serverSheet.revision).toBe(3);
+    expect(ctx.metaWrites[ctx.metaWrites.length - 1].dirtySystems).toEqual({ wod: true });
+
+    ctx.controller.forceSync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(putCalls).toBe(2);
+    expect(ctx.controller.getState().phase).toBe('synced');
+  });
+
+  it('updates baseRevision when switching to another sheet id under the same system', async () => {
+    vi.useFakeTimers();
+    const ifMatches: Array<string | null> = [];
+    const sheetA = { ...createDefaultSheet(), id: 'wod_sheet_a', characterName: 'SHEET A', revision: 5 };
+    const sheetB = { ...createDefaultSheet(), id: 'wod_sheet_b', characterName: 'SHEET B', revision: 2 };
+    let workspace: WorkspaceState = { activeSystemId: 'wod', sheetsBySystem: { wod: sheetA } };
+
+    const controller = createRoomSyncController({
+      initialBootstrap: {
+        updatedAtMillis: 1_000,
+        lastMirroredDigest: computeWorkspaceDigest(workspace),
+        baseRevisions: { wod: 5 },
+        dirtySystems: { wod: false },
+      },
+      hadPersistedLocal: true,
+      getWorkspace: () => workspace,
+      onAdoptRemoteWorkspace: (ws) => { workspace = ws; },
+      onConfirmRevision: (sysId, rev) => { workspace = applyConfirmedRevision(workspace, sysId, rev); },
+      onStateChange: () => {},
+      onFlash: () => {},
+      messages: { conflictFlash: () => '', syncedFlash: '', syncFailed: 'ERR', periodicFailed: 'ERR' },
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET').toUpperCase() === 'GET') {
+          return makeJsonResponse(200, { ok: true, mirror: null });
+        }
+        ifMatches.push(new Headers(init?.headers).get('If-Match'));
+        const nextRev = ifMatches.length === 1 ? 6 : 3;
+        return makeJsonResponse(200, { ok: true, sheet: { revision: nextRev } }, { ETag: `"${nextRev}"` });
+      },
+      writeMeta: () => {},
+    });
+    disposers.push(() => controller.dispose());
+
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    workspace = { ...workspace, sheetsBySystem: { wod: { ...sheetA, characterName: 'SHEET A EDITED' } } };
+    controller.onWorkspaceChange(workspace);
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS);
+
+    workspace = { ...workspace, sheetsBySystem: { wod: sheetB } };
+    controller.onWorkspaceChange(workspace);
+    await vi.advanceTimersByTimeAsync(ROOM_EDIT_DEBOUNCE_MS);
+
+    expect(ifMatches).toEqual(['"5"', '"2"']);
+  });
+
+  it('preserves dirty inactive system on adoptRemote and picks matching system sheet in conflict', async () => {
+    const localWod = { ...createDefaultSheet(), id: 'wod_clean', characterName: 'WOD CLEAN', revision: 1 };
+    const localDnd = { ...createPresetBySystemId('dnd5e'), id: 'dnd_dirty', characterName: 'DND DIRTY', revision: 4 };
+    let workspace: WorkspaceState = {
+      activeSystemId: 'wod',
+      sheetsBySystem: { wod: localWod, dnd5e: localDnd },
+    };
+
+    const remoteWod = { ...createDefaultSheet(), id: 'wod_clean', characterName: 'WOD REMOTE', revision: 2 };
+    const remoteDnd = { ...createPresetBySystemId('dnd5e'), id: 'dnd_dirty', characterName: 'DND OLD REMOTE', revision: 1 };
+    const androidMirror = createWorkspaceMirrorPayload(
+      { activeSystemId: 'wod', sheetsBySystem: { wod: remoteWod, dnd5e: remoteDnd } },
+      5_000,
+      'android',
+    );
+
+    const controller = createRoomSyncController({
+      initialBootstrap: {
+        updatedAtMillis: 1_000,
+        lastMirroredDigest: '',
+        baseRevisions: { wod: 1, dnd5e: 4 },
+        dirtySystems: { wod: false, dnd5e: true },
+      },
+      hadPersistedLocal: true,
+      getWorkspace: () => workspace,
+      onAdoptRemoteWorkspace: (ws) => { workspace = ws; },
+      onConfirmRevision: (sysId, rev) => { workspace = applyConfirmedRevision(workspace, sysId, rev); },
+      onStateChange: () => {},
+      onFlash: () => {},
+      messages: { conflictFlash: () => '', syncedFlash: '', syncFailed: 'ERR', periodicFailed: 'ERR' },
+      fetchImpl: async () => makeJsonResponse(200, { ok: true, mirror: androidMirror }),
+      writeMeta: () => {},
+    });
+    disposers.push(() => controller.dispose());
+
+    controller.start();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(workspace.sheetsBySystem.wod?.characterName).toBe('WOD REMOTE');
+    expect(workspace.sheetsBySystem.dnd5e?.characterName).toBe('DND DIRTY');
+    expect(controller.getMetaSnapshot().dirtySystems.dnd5e).toBe(true);
+
+    const mismatchedMirror = createWorkspaceMirrorPayload(
+      { activeSystemId: 'dnd5e', sheetsBySystem: { wod: remoteWod, dnd5e: remoteDnd } },
+      6_000,
+      'android',
+    );
+    const conflictCheck = reconcileWorkspaceWithMirror(
+      { activeSystemId: 'wod', sheetsBySystem: { wod: localWod, dnd5e: localDnd } },
+      1_000,
+      mismatchedMirror,
+      { hadLocalWorkspace: true, isDirty: true, baseRevision: 1 },
+    );
+    expect(conflictCheck.conflict?.serverSheet.systemId).toBe('wod');
   });
 });

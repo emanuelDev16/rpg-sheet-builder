@@ -853,7 +853,10 @@ export function reconcileWorkspaceWithMirror(
     const baseRev = options.baseRevision ?? localSheet.revision ?? 1;
     const remoteRev = remoteSheet.revision ?? 1;
     if (remoteRev !== baseRev || remoteMirror.updatedAtMillis > localUpdatedAtMillis) {
-      const serverCanonical = remoteMirror.sheet ?? toCanonicalSheet(remoteSheet);
+      const serverCanonical =
+        remoteMirror.sheet?.systemId === activeSys
+          ? remoteMirror.sheet
+          : toCanonicalSheet(remoteSheet);
       return {
         workspace: localWorkspace,
         updatedAtMillis: localUpdatedAtMillis,
