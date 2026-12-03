@@ -115,6 +115,7 @@ const RollLogSidebar = lazy(() =>
 const RollDiceChips = lazy(() =>
   import('./components/RollLogSidebar').then((m) => ({ default: m.RollDiceChips })),
 );
+const WodRelationshipMapView = lazy(() => import('./components/wod/WodRelationshipMapView'));
 
 function LazySectionFallback({ label }: { label: string }) {
   return (
@@ -306,6 +307,7 @@ function HydratedAppWorkspace({
     hydrated.persistedSheets,
   );
   const [activeTab, setActiveTab] = useState<TabId>('geral');
+  const [showRelationshipMap, setShowRelationshipMap] = useState(false);
   const [mode, setMode] = useState<AppMode>('jogo');
   const [searchQuery, setSearchQuery] = useState('');
   const [modalMode, setModalMode] = useState<'new' | 'open' | 'save' | null>(null);
@@ -501,6 +503,8 @@ function HydratedAppWorkspace({
 
   const evaluation = useMemo(() => evaluateSheet(sheet), [sheet]);
   const systemAdapter = useMemo(() => getSystemAdapter(sheet), [sheet]);
+  const canShowRelationshipMap = systemAdapter.capabilities.supportsRelationshipMap;
+  const isRelationshipMapOpen = canShowRelationshipMap && showRelationshipMap;
   const currentWillpower =
     rulePreset === 'vampire-v5'
       ? v5WillpowerState.available
@@ -853,6 +857,7 @@ function HydratedAppWorkspace({
       ]);
       void sheetsStoreRef.current.saveSheet(blank).then(() => refreshPersistedSheets());
       setActiveTab('geral');
+      setShowRelationshipMap(false);
       setMode('edicao');
       setSearchQuery('');
       setMobileSidebarOpen(false);
@@ -882,6 +887,7 @@ function HydratedAppWorkspace({
     ]);
     void sheetsStoreRef.current.saveSheet(fresh).then(() => refreshPersistedSheets());
     setActiveTab('geral');
+    setShowRelationshipMap(false);
     setMode('jogo');
     setSearchQuery('');
     setMobileSidebarOpen(false);
@@ -938,6 +944,7 @@ function HydratedAppWorkspace({
       )
       .then(() => refreshPersistedSheets());
     setActiveTab('geral');
+    setShowRelationshipMap(false);
     setMode('jogo');
     setSearchQuery('');
     setMobileSidebarOpen(false);
@@ -974,6 +981,7 @@ function HydratedAppWorkspace({
       sheetsStoreRef.current.setActiveSystemId(sysId),
     ]);
     setActiveTab('geral');
+    setShowRelationshipMap(false);
     setSearchQuery('');
     setMobileSidebarOpen(false);
     setHomeRulesOpen(false);
@@ -1072,6 +1080,7 @@ function HydratedAppWorkspace({
       },
     }));
     setSearchQuery('');
+    setShowRelationshipMap(false);
     if (nextSystemId === 'blank' && nextSheet.cards.length === 0) {
       if (activeTab === 'xp') setActiveTab('geral');
       setMode('edicao');
@@ -1106,6 +1115,7 @@ function HydratedAppWorkspace({
       },
     }));
     setActiveTab('geral');
+    setShowRelationshipMap(false);
     setSearchQuery('');
     setMobileSidebarOpen(false);
     setHomeRulesOpen(false);
@@ -1445,6 +1455,7 @@ function HydratedAppWorkspace({
         onGoHome={() => {
           setMobileSidebarOpen(false);
           setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
           setActiveView('home');
         }}
         onChangeSystemCode={(systemCode) => setSheet((prev) => ({ ...prev, systemCode }))}
@@ -1560,8 +1571,14 @@ function HydratedAppWorkspace({
               rulePreset={rulePreset}
               language={language}
               t={t.tabNav}
-              onSelectTab={setActiveTab}
+              onSelectTab={(tab) => {
+                setShowRelationshipMap(false);
+                setActiveTab(tab);
+              }}
               onSelectRulePreset={handleSelectRulePreset}
+              supportsRelationshipMap={canShowRelationshipMap}
+              isRelationshipMapOpen={isRelationshipMapOpen}
+              onToggleRelationshipMap={() => setShowRelationshipMap((prev) => !prev)}
               characterName={sheet.characterName}
               mode={mode}
               onChangeCharacterName={(characterName) =>
@@ -1569,6 +1586,18 @@ function HydratedAppWorkspace({
               }
             />
 
+            {isRelationshipMapOpen ? (
+              <Suspense fallback={<LazySectionFallback label={t.t('wod.relMap.loading')} />}>
+                <WodRelationshipMapView
+                  sheet={sheet}
+                  theme={theme}
+                  t={t.t}
+                  onUpdateSheet={(updater) => setSheet((prev) => updater(prev))}
+                  onBackToSheet={() => setShowRelationshipMap(false)}
+                  onFlash={triggerFlash}
+                />
+              </Suspense>
+            ) : (
             <div
               role="tabpanel"
               id={`sheet-tabpanel-${activeTab}`}
@@ -1716,7 +1745,8 @@ function HydratedAppWorkspace({
               </div>
             )}
             </div>
-          </div>
+            )}
+            </div>
         </main>
 
         <Suspense
@@ -2199,6 +2229,7 @@ function HydratedAppWorkspace({
           await refreshPersistedSheets();
           setSearchQuery('');
           setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
           setActiveView('sheet');
           triggerFlash(t.t('app.jsonImported'));
         }}
@@ -2231,6 +2262,7 @@ function HydratedAppWorkspace({
           await refreshPersistedSheets();
           setSearchQuery('');
           setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
           setActiveView('sheet');
           triggerFlash(t.t('app.snapshotRestored'));
           return restored;
@@ -2250,6 +2282,7 @@ function HydratedAppWorkspace({
           void sheetsStoreRef.current.saveSheet(normalized).then(() => refreshPersistedSheets());
           setSearchQuery('');
           setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
           setActiveView('sheet');
           triggerFlash(t.t('app.jsonImported'));
         }}
@@ -2296,6 +2329,7 @@ function HydratedAppWorkspace({
           setActiveTab('geral');
           setSearchQuery('');
           setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
           setActiveView('sheet');
           triggerFlash(t.t('app.templateLoaded', { name: template.name }));
         }}

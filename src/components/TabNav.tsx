@@ -15,6 +15,9 @@ interface TabNavProps {
   onChangeCharacterName: (name: string) => void;
   rulePreset?: RulePreset;
   onSelectRulePreset?: (preset: RulePreset) => void;
+  supportsRelationshipMap?: boolean;
+  isRelationshipMapOpen?: boolean;
+  onToggleRelationshipMap?: () => void;
 }
 
 const TAB_ORDER: TabId[] = ['geral', 'magias', 'xp'];
@@ -30,6 +33,9 @@ export const TabNav: React.FC<TabNavProps> = ({
   onChangeCharacterName,
   rulePreset = 'storyteller-v20',
   onSelectRulePreset,
+  supportsRelationshipMap = false,
+  isRelationshipMapOpen = false,
+  onToggleRelationshipMap,
 }) => {
   const rawTabs = getTabLabelsForSystem(systemId, language);
   const tab1 = localizeTabTitle({ id: 'geral', title: rawTabs.tab1, systemId }, language);
@@ -76,6 +82,7 @@ export const TabNav: React.FC<TabNavProps> = ({
 
   return (
     <div className="no-print print:hidden tabnav-root flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-5 max-w-full">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 max-w-full">
       <nav
         aria-label={t.ariaLabel}
         role="tablist"
@@ -88,13 +95,13 @@ export const TabNav: React.FC<TabNavProps> = ({
           type="button"
           id="sheet-tab-geral"
           role="tab"
-          aria-selected={activeTab === 'geral'}
+          aria-selected={!isRelationshipMapOpen && activeTab === 'geral'}
           aria-controls="sheet-tabpanel-geral"
           tabIndex={activeTab === 'geral' ? 0 : -1}
           onClick={() => onSelectTab('geral')}
           onKeyDown={(e) => handleTabKeyDown(e, 'geral')}
           className={`cyber-tab-btn font-mono-tech min-h-[36px] px-3 sm:px-4 py-2 text-xs font-bold tracking-wider uppercase border-[length:var(--border-width)] border-[var(--border-color)] rounded-[var(--radius-pill)] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-            activeTab === 'geral'
+            !isRelationshipMapOpen && activeTab === 'geral'
               ? 'bg-[var(--accent-black)] text-[var(--accent-contrast)] shadow-[var(--shadow-btn)]'
               : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }`}
@@ -109,13 +116,13 @@ export const TabNav: React.FC<TabNavProps> = ({
           type="button"
           id="sheet-tab-magias"
           role="tab"
-          aria-selected={activeTab === 'magias'}
+          aria-selected={!isRelationshipMapOpen && activeTab === 'magias'}
           aria-controls="sheet-tabpanel-magias"
           tabIndex={activeTab === 'magias' ? 0 : -1}
           onClick={() => onSelectTab('magias')}
           onKeyDown={(e) => handleTabKeyDown(e, 'magias')}
           className={`cyber-tab-btn font-mono-tech min-h-[36px] px-3 sm:px-4 py-2 text-xs font-bold tracking-wider uppercase border-[length:var(--border-width)] border-[var(--border-color)] rounded-[var(--radius-pill)] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-            activeTab === 'magias'
+            !isRelationshipMapOpen && activeTab === 'magias'
               ? 'bg-[var(--accent-black)] text-[var(--accent-contrast)] shadow-[var(--shadow-btn)]'
               : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }`}
@@ -130,13 +137,13 @@ export const TabNav: React.FC<TabNavProps> = ({
           type="button"
           id="sheet-tab-xp"
           role="tab"
-          aria-selected={activeTab === 'xp'}
+          aria-selected={!isRelationshipMapOpen && activeTab === 'xp'}
           aria-controls="sheet-tabpanel-xp"
           tabIndex={activeTab === 'xp' ? 0 : -1}
           onClick={() => onSelectTab('xp')}
           onKeyDown={(e) => handleTabKeyDown(e, 'xp')}
           className={`cyber-tab-btn font-mono-tech min-h-[36px] px-3 sm:px-4 py-2 text-xs font-bold tracking-wider uppercase border-[length:var(--border-width)] border-[var(--border-color)] rounded-[var(--radius-pill)] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-            activeTab === 'xp'
+            !isRelationshipMapOpen && activeTab === 'xp'
               ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-[var(--shadow-btn)]'
               : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
           }`}
@@ -144,6 +151,22 @@ export const TabNav: React.FC<TabNavProps> = ({
           {tab3}
         </button>
       </nav>
+      {supportsRelationshipMap && onToggleRelationshipMap && (
+        <button
+          type="button"
+          data-testid="tabnav-relmap-btn"
+          aria-pressed={isRelationshipMapOpen}
+          onClick={onToggleRelationshipMap}
+          className={`cyber-tab-btn font-mono-tech min-h-[36px] px-3 sm:px-4 py-2 text-xs font-bold tracking-wider uppercase border-[length:var(--border-width)] border-[var(--border-color)] rounded-[var(--radius-pill)] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            isRelationshipMapOpen
+              ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-[var(--shadow-btn)]'
+              : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+          }`}
+        >
+          {t.t('wod.relMap.navBtn')}
+        </button>
+      )}
+      </div>
 
       <div className="flex flex-wrap items-center gap-2.5 max-w-full min-w-0">
         {showRulePresetPill && (
