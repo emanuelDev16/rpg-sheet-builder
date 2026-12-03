@@ -30,6 +30,7 @@ export const wodAdapter: SystemAdapter = {
     supportsPoolComposer: true,
     supportsD20Advantage: false,
     supportsStructuredDossier: true,
+    supportsRelationshipMap: true,
     supportsPaperSheet: true,
   }),
   paperLayout: 'wod-v20',

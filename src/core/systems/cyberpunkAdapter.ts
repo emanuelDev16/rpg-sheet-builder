@@ -15,6 +15,7 @@ export const cyberpunkAdapter: SystemAdapter = {
     supportsD20Advantage: false,
     supportsExplodingD10: true,
     supportsStructuredDossier: false,
+    supportsRelationshipMap: false,
     supportsPaperSheet: true,
   }),
   paperLayout: 'cyberpunk',

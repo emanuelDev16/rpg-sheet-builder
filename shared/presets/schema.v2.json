@@ -109,7 +109,8 @@
       "items": { "$ref": "#/$defs/HavenEntry" }
     },
     "dnd5eState": { "$ref": "#/$defs/Dnd5eState" },
-    "cyberpunkState": { "$ref": "#/$defs/CyberpunkState" }
+    "cyberpunkState": { "$ref": "#/$defs/CyberpunkState" },
+    "relationshipMap": { "$ref": "#/$defs/RelationshipMapData" }
   },
   "$defs": {
     "TabDefinition": {
@@ -638,6 +639,53 @@
           "type": "array",
           "maxItems": 20,
           "items": { "$ref": "#/$defs/CyberpunkCriticalInjuryEntry" }
+        }
+      }
+    },
+    "RelationshipNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "kind", "x", "y"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": {
+          "type": "string",
+          "enum": ["pc", "sire", "touchstone", "coterie", "ally", "contact", "mawla", "rival", "other"]
+        },
+        "role": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "x": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "y": { "type": "number", "minimum": 0, "maximum": 700 }
+      }
+    },
+    "RelationshipEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sourceId", "targetId", "label", "tone"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sourceId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tone": { "type": "string", "enum": ["bond", "neutral", "strain", "hostile"] },
+        "directional": { "type": "boolean" }
+      }
+    },
+    "RelationshipMapData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "maxItems": 40,
+          "items": { "$ref": "#/$defs/RelationshipNode" }
+        },
+        "edges": {
+          "type": "array",
+          "maxItems": 80,
+          "items": { "$ref": "#/$defs/RelationshipEdge" }
         }
       }
     }

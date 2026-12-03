@@ -18,6 +18,13 @@ import { normalizeDnd5eProgression } from './dnd5eProgression.ts';
 import { normalizeCyberpunkState } from './cyberpunkRules.ts';
 import { isValidIsoDateTime } from './sheetValidation.ts';
 import {
+  clampNodeCoords,
+  pruneOrphanEdges,
+  RELATIONSHIP_MAX_EDGES,
+  RELATIONSHIP_MAX_NODES,
+  seedRelationshipMapFromSheet,
+} from './wodRelationshipMap.ts';
+import {
   detectSystemId,
   getOrCreateDeviceId,
   nowIsoUtc,
@@ -30,6 +37,9 @@ import {
   type HavenEntry,
   type HumanityStainsResult,
   type MeritFlawEntry,
+  type RelationshipEdge,
+  type RelationshipMapData,
+  type RelationshipNode,
   type SheetCard,
   type SheetField,
   type SystemId,
@@ -1183,6 +1193,120 @@ export function removeHaven(sheet: CharacterSheetState, id: string): CharacterSh
   });
 }
 
+function getSheetRelationshipMap(sheet: CharacterSheetState): RelationshipMapData {
+  const raw = sheet.relationshipMap;
+  return {
+    nodes: Array.isArray(raw?.nodes) ? raw.nodes : [],
+    edges: Array.isArray(raw?.edges) ? raw.edges : [],
+  };
+}
+
+export function upsertRelationshipNode(
+  sheet: CharacterSheetState,
+  node: RelationshipNode,
+): CharacterSheetState {
+  const id = typeof node.id === 'string' ? node.id.trim().slice(0, 64) : '';
+  const label = typeof node.label === 'string' ? node.label.trim().slice(0, 80) : '';
+  if (!id || !label) return sheet;
+  const map = getSheetRelationshipMap(sheet);
+  const idx = map.nodes.findIndex((n) => n.id === id);
+  if (idx === -1 && map.nodes.length >= RELATIONSHIP_MAX_NODES) return sheet;
+  const sanitized: RelationshipNode = {
+    id,
+    label,
+    kind: node.kind,
+    ...(typeof node.role === 'string' ? { role: node.role.slice(0, 80) } : {}),
+    ...(typeof node.notes === 'string' ? { notes: node.notes.slice(0, 300) } : {}),
+    ...clampNodeCoords(node.x, node.y),
+  };
+  const nodes =
+    idx === -1 ? [...map.nodes, sanitized] : map.nodes.map((n, i) => (i === idx ? sanitized : n));
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: { nodes, edges: [...map.edges] },
+  });
+}
+
+export function moveRelationshipNode(
+  sheet: CharacterSheetState,
+  nodeId: string,
+  x: number,
+  y: number,
+): CharacterSheetState {
+  const map = getSheetRelationshipMap(sheet);
+  if (!map.nodes.some((n) => n.id === nodeId)) return sheet;
+  const coords = clampNodeCoords(x, y);
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: {
+      nodes: map.nodes.map((n) => (n.id === nodeId ? { ...n, ...coords } : n)),
+      edges: [...map.edges],
+    },
+  });
+}
+
+export function removeRelationshipNode(
+  sheet: CharacterSheetState,
+  nodeId: string,
+): CharacterSheetState {
+  const map = getSheetRelationshipMap(sheet);
+  if (!map.nodes.some((n) => n.id === nodeId)) return sheet;
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: pruneOrphanEdges({
+      nodes: map.nodes.filter((n) => n.id !== nodeId),
+      edges: map.edges,
+    }),
+  });
+}
+
+export function upsertRelationshipEdge(
+  sheet: CharacterSheetState,
+  edge: RelationshipEdge,
+): CharacterSheetState {
+  const id = typeof edge.id === 'string' ? edge.id.trim().slice(0, 64) : '';
+  const label = typeof edge.label === 'string' ? edge.label.trim().slice(0, 60) : '';
+  if (!id || !label) return sheet;
+  const map = getSheetRelationshipMap(sheet);
+  const nodeIds = new Set(map.nodes.map((n) => n.id));
+  if (!nodeIds.has(edge.sourceId) || !nodeIds.has(edge.targetId)) return sheet;
+  const idx = map.edges.findIndex((e) => e.id === id);
+  if (idx === -1 && map.edges.length >= RELATIONSHIP_MAX_EDGES) return sheet;
+  const sanitized: RelationshipEdge = {
+    ...edge,
+    id,
+    label,
+  };
+  const edges =
+    idx === -1 ? [...map.edges, sanitized] : map.edges.map((e, i) => (i === idx ? sanitized : e));
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: { nodes: [...map.nodes], edges },
+  });
+}
+
+export function removeRelationshipEdge(
+  sheet: CharacterSheetState,
+  edgeId: string,
+): CharacterSheetState {
+  const map = getSheetRelationshipMap(sheet);
+  if (!map.edges.some((e) => e.id === edgeId)) return sheet;
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: {
+      nodes: [...map.nodes],
+      edges: map.edges.filter((e) => e.id !== edgeId),
+    },
+  });
+}
+
+export function mergeSeededRelationshipMap(sheet: CharacterSheetState): CharacterSheetState {
+  return touchSheetMetadata({
+    ...sheet,
+    relationshipMap: seedRelationshipMapFromSheet(sheet),
+  });
+}
+
 export function migrateLegacyDnd5eSheet(sheet: CharacterSheetState): CharacterSheetState {
   if (detectSystemId(sheet) !== 'dnd5e') return sheet;
   const allFields = sheet.cards.flatMap((c) => c.fields);
@@ -1525,6 +1649,45 @@ export function migrateLegacyWodSheet(
   }
   if (isV5 && nextSheet.touchstones === undefined) {
     nextSheet = { ...nextSheet, touchstones: [] };
+  }
+  if (nextSheet.relationshipMap !== undefined) {
+    const rawMap = nextSheet.relationshipMap;
+    if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+      const { relationshipMap: _drop, ...rest } = nextSheet;
+      nextSheet = rest;
+    } else {
+      const rawNodes = Array.isArray(rawMap.nodes)
+        ? rawMap.nodes
+            .filter(
+              (n): n is RelationshipNode =>
+                Boolean(n) &&
+                typeof n === 'object' &&
+                !Array.isArray(n) &&
+                typeof n.id === 'string' &&
+                typeof n.label === 'string',
+            )
+            .slice(0, RELATIONSHIP_MAX_NODES)
+        : [];
+      const rawEdges = Array.isArray(rawMap.edges)
+        ? rawMap.edges
+            .filter(
+              (e): e is RelationshipEdge =>
+                Boolean(e) &&
+                typeof e === 'object' &&
+                !Array.isArray(e) &&
+                typeof e.sourceId === 'string' &&
+                typeof e.targetId === 'string',
+            )
+            .slice(0, RELATIONSHIP_MAX_EDGES)
+        : [];
+      nextSheet = {
+        ...nextSheet,
+        relationshipMap: pruneOrphanEdges({
+          nodes: rawNodes.map((n) => ({ ...n, ...clampNodeCoords(n.x, n.y) })),
+          edges: rawEdges,
+        }),
+      };
+    }
   }
 
   return syncWillpowerToggleWithResource(nextSheet);

@@ -112,6 +112,11 @@ export type {
   MeritFlawKind,
   MeritFlawEntry,
   HavenEntry,
+  RelationshipNodeKind,
+  RelationshipEdgeTone,
+  RelationshipNode,
+  RelationshipEdge,
+  RelationshipMapData,
   XpLedgerEntry,
   XpState,
   CharacterSheetState,
@@ -188,11 +193,29 @@ export {
   addHaven,
   updateHaven,
   removeHaven,
+  upsertRelationshipNode,
+  moveRelationshipNode,
+  removeRelationshipNode,
+  upsertRelationshipEdge,
+  removeRelationshipEdge,
+  mergeSeededRelationshipMap,
   migrateLegacyDnd5eSheet,
   migrateLegacyCyberpunkSheet,
   migrateLegacyWodSheet,
   migrateWorkspaceSheets,
 } from './wodSheetMutations.ts';
+
+export {
+  RELATIONSHIP_MAP_WIDTH,
+  RELATIONSHIP_MAP_HEIGHT,
+  RELATIONSHIP_MAX_NODES,
+  RELATIONSHIP_MAX_EDGES,
+  RELATIONSHIP_PC_CENTER,
+  clampNodeCoords,
+  computeRadialNodePosition,
+  pruneOrphanEdges,
+  seedRelationshipMapFromSheet,
+} from './wodRelationshipMap.ts';
 
 export function evaluateSheet(sheet: CharacterSheetState): SheetEvaluation {
   const variables: VariableMap = {};

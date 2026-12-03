@@ -38,6 +38,7 @@ test('V5 resolves to wod adapter with wod-v5 layout and capabilities', () => {
     supportsPoolComposer: true,
     supportsD20Advantage: false,
     supportsStructuredDossier: true,
+    supportsRelationshipMap: true,
     supportsPaperSheet: true,
   });
 });
@@ -62,6 +63,7 @@ test('D&D 5e resolves to dnd5e adapter and capabilities', () => {
     supportsPoolComposer: false,
     supportsD20Advantage: true,
     supportsStructuredDossier: false,
+    supportsRelationshipMap: false,
     supportsPaperSheet: true,
   });
 });
@@ -78,6 +80,7 @@ test('Cyberpunk resolves to cyberpunk adapter and capabilities', () => {
     supportsD20Advantage: false,
     supportsExplodingD10: true,
     supportsStructuredDossier: false,
+    supportsRelationshipMap: false,
     supportsPaperSheet: true,
   });
 });
@@ -94,6 +97,7 @@ test('generic and blank sheets fall back to defaultAdapter', () => {
       supportsPoolComposer: false,
       supportsD20Advantage: false,
       supportsStructuredDossier: false,
+      supportsRelationshipMap: false,
       supportsPaperSheet: true,
     });
   }
@@ -129,6 +133,7 @@ test('registerSystemAdapter adds, replaces, and unregisters custom adapters clea
       supportsPoolComposer: true,
       supportsD20Advantage: false,
       supportsStructuredDossier: false,
+      supportsRelationshipMap: false,
       supportsPaperSheet: true,
     },
     paperLayout: 'generic',
@@ -218,6 +223,7 @@ test('loadCatalog is optional, absent on defaultAdapter, and resolves lazily on 
       supportsPoolComposer: false,
       supportsD20Advantage: false,
       supportsStructuredDossier: false,
+      supportsRelationshipMap: false,
       supportsPaperSheet: true,
     },
     paperLayout: 'generic',
