@@ -3691,52 +3691,6 @@ export function migrateLegacyWodSheet(
   return syncWillpowerToggleWithResource(nextSheet);
 }
 
-export function migrateLocalStorageSheet(
-  raw: unknown,
-  options?: {
-    deviceId?: string;
-    nowIso?: string;
-    storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
-  },
-): CharacterSheetState | null {
-  try {
-    const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
-    if (!parsed || typeof parsed !== 'object') return null;
-    const candidate = parsed as Partial<CharacterSheetState>;
-    if (!Array.isArray(candidate.cards)) return null;
-    const base: CharacterSheetState = {
-      id: candidate.id,
-      systemId: candidate.systemId,
-      systemName: typeof candidate.systemName === 'string' ? candidate.systemName : 'SISTEMA CUSTOMIZADO',
-      systemCode: typeof candidate.systemCode === 'string' ? candidate.systemCode : '/SYS: CUSTOM',
-      characterName:
-        typeof candidate.characterName === 'string' && candidate.characterName.trim().length > 0
-          ? candidate.characterName
-          : 'NOVO PERSONAGEM',
-      revision: candidate.revision as number,
-      updatedAt: candidate.updatedAt as string,
-      deviceId: candidate.deviceId as string,
-      rulePreset: candidate.rulePreset ?? candidate.xpRulePreset,
-      xpRulePreset: candidate.xpRulePreset ?? candidate.rulePreset,
-      customUseNewLevelBase: candidate.customUseNewLevelBase,
-      bloodPool: candidate.bloodPool,
-      bloodSurge: candidate.bloodSurge,
-      stains: candidate.stains,
-      virtues: candidate.virtues,
-      touchstones: candidate.touchstones,
-      meritsFlaws: candidate.meritsFlaws,
-      havens: candidate.havens,
-      ...(candidate.dnd5eState !== undefined ? { dnd5eState: candidate.dnd5eState } : {}),
-      cards: candidate.cards,
-      rollLogs: Array.isArray(candidate.rollLogs) ? candidate.rollLogs : [],
-      xp: candidate.xp,
-    };
-    return migrateLegacyWodSheet(base, options);
-  } catch {
-    return null;
-  }
-}
-
 export function migrateWorkspaceSheets(
   workspace: WorkspaceState,
   options?: {

@@ -31,29 +31,27 @@ function resolveManualChunk(id: string): string | undefined {
   return undefined;
 }
 
-export default defineConfig(({ mode }) => {
-  return {
-    plugins: [react(), tailwindcss()],
-    worker: {
-      format: 'es',
-      rollupOptions: {
-        output: {
-          manualChunks: resolveManualChunk,
-        },
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  worker: {
+    format: 'es',
+    rollupOptions: {
+      output: {
+        manualChunks: resolveManualChunk,
       },
     },
-    build: {
-      sourcemap: mode === 'production' ? false : false,
-      rollupOptions: {
-        output: {
-          manualChunks: resolveManualChunk,
-        },
+  },
+  build: {
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: resolveManualChunk,
       },
     },
-    resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
-      },
+  },
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, '.'),
     },
-  };
+  },
 });

@@ -50,7 +50,6 @@ import {
   isValidIsoDateTime,
   migrateLegacySheetMetadata,
   migrateLegacyWodSheet,
-  migrateLocalStorageSheet,
   parseAndValidateImportPayload,
   removeCardFromSheet,
   removeHaven,
@@ -262,7 +261,7 @@ test('Custom blank sheet starts empty without D&D defaults and supports building
   assert.equal(sheet.cards.length, 0);
 });
 
-test('Sheet metadata contract initializes revision=1, ISO-8601 updatedAt, and persistent deviceId, and migrates legacy localStorage sheets', () => {
+test('Sheet metadata contract initializes revision=1, ISO-8601 updatedAt, and persistent deviceId, and migrates legacy sheet metadata', () => {
   const store = new Map<string, string>();
   const mockStorage = {
     getItem: (k: string) => store.get(k) ?? null,
@@ -285,19 +284,6 @@ test('Sheet metadata contract initializes revision=1, ISO-8601 updatedAt, and pe
   const mutated = updateFieldValue(fresh, 'f_strength', 5);
   assert.equal(mutated.revision, 1);
   assert.equal(isValidIsoDateTime(mutated.updatedAt), true);
-
-  // Migrate legacy localStorage sheet lacking revision/updatedAt/deviceId
-  const legacyRaw = {
-    characterName: 'LEGACY VAMPIRE',
-    systemName: 'WORLD OF DARKNESS // V5',
-    tabs: [{ id: 'geral', label: '01. CORE' }],
-    cards: [],
-  };
-  const migrated = migrateLocalStorageSheet(legacyRaw, { storage: mockStorage });
-  assert.ok(migrated);
-  assert.equal(migrated.revision, 1);
-  assert.equal(migrated.deviceId, devId1);
-  assert.equal(isValidIsoDateTime(migrated.updatedAt), true);
 
   // Canonical conversion preserves metadata and round-trips cleanly
   const canonical = toCanonicalSheet(fresh);
