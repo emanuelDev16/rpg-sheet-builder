@@ -168,7 +168,6 @@ import {
   printActiveSheetView,
   readStoredPaperPrintStyle,
 } from './core/printSheet';
-import { PaperSheetPrintView } from './components/PaperSheetPrintView';
 import {
   awardXp,
   buyBackgroundWithXp,
@@ -1910,6 +1909,22 @@ function HydratedAppWorkspace({
     }
   };
 
+  const handlePrintPdfRef = useRef(handlePrintPdf);
+  handlePrintPdfRef.current = handlePrintPdf;
+
+  useEffect(() => {
+    if (activeView !== 'sheet') return;
+    const handlePrintShortcut = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault();
+        handlePrintPdfRef.current();
+      }
+    };
+    window.addEventListener('keydown', handlePrintShortcut);
+    return () => window.removeEventListener('keydown', handlePrintShortcut);
+  }, [activeView]);
+
   useFocusTrap(
     homeRulesOpen,
     homeRulesDrawerRef,
@@ -2049,8 +2064,7 @@ function HydratedAppWorkspace({
   );
 
   return (
-    <>
-      <div className="app-screen-root print-shell h-[100dvh] lg:h-screen print:h-auto flex flex-col bg-[var(--bg-base)] text-[var(--text-primary)] overflow-hidden print:overflow-visible">
+    <div className="app-screen-root print-shell h-[100dvh] lg:h-screen print:h-auto flex flex-col bg-[var(--bg-base)] text-[var(--text-primary)] overflow-hidden print:overflow-visible">
       <TopBar
         systemCode={sheet.systemCode}
         activeSystemId={activeSystemId}
@@ -2954,8 +2968,6 @@ function HydratedAppWorkspace({
           setCustomTemplates((prev) => prev.filter((item) => item.id !== templateId));
         }}
       />
-      </div>
-      <PaperSheetPrintView sheet={sheet} language={language} printStyle={printStyle} />
-    </>
+    </div>
   );
 }

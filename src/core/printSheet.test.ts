@@ -429,7 +429,9 @@ test('generateSingleFilePureHtml renders Cyberpunk NET//RUNNER 2-page A4 dossier
   assert.match(html, /data-print-style="classic-bw"\]\s*\.paper-cp-badge--alert/);
   assert.match(html, /data-print-style="minimal"\]\s*\.paper-cp-badge--alert/);
   assert.match(html, /break-inside:\s*avoid/);
+  assert.match(html, /color-scheme:\s*light/);
   assert.match(html, /print-color-adjust:\s*exact/);
+  assert.doesNotMatch(html, /PYSIDE6|QSS/i);
   assert.doesNotMatch(html, /<input\b/i);
 
   assert.match(

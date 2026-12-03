@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   evaluateFormula,
@@ -252,13 +252,14 @@ describe('Workstream 2 — Web Security Hardening Suite', () => {
       expect(multiPageHtml).not.toContain('<svg/onload=alert(3)>');
     });
 
-    it('keeps PaperSheetPrintView.tsx free of dangerouslySetInnerHTML and <input> tags', () => {
-      const src = readFileSync(
-        resolve(process.cwd(), 'src/components/PaperSheetPrintView.tsx'),
-        'utf8',
-      );
-      expect(src).not.toContain('dangerouslySetInnerHTML');
-      expect(src).not.toMatch(/<input\b/i);
+    it('keeps deleted React print view components absent and pureHtmlExporter free of QSS/<input> tags', () => {
+      expect(existsSync(resolve(process.cwd(), 'src/components/PaperSheetPrintView.tsx'))).toBe(false);
+      expect(existsSync(resolve(process.cwd(), 'src/components/PrintSheetHeader.tsx'))).toBe(false);
+      const html = generateSingleFilePureHtml(createWorldOfDarknessV5Sheet(), 'pt-BR');
+      expect(html).not.toMatch(/PYSIDE6|QSS/i);
+      expect(html).not.toMatch(/<input\b/i);
+      expect(html).toContain('color-scheme: light');
+      expect(html).toContain('print-color-adjust: exact');
     });
   });
 
