@@ -1,11 +1,4 @@
-import React, { useEffect, useRef } from 'react';
-import {
-  animate,
-  motion,
-  useMotionValue,
-  useReducedMotion,
-  useTransform,
-} from 'motion/react';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface AnimatedCounterProps {
   value: number;
@@ -14,66 +7,69 @@ interface AnimatedCounterProps {
   pulseOnChange?: boolean;
 }
 
+function shouldSkipMotion(): boolean {
+  if (typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'eink') {
+    return true;
+  }
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
+function animateValue(
+  from: number,
+  to: number,
+  durationMs: number,
+  onFrame: (val: number) => void,
+): () => void {
+  let rafId = 0;
+  let last = from;
+  let start: number | null = null;
+  const step = (now: number) => {
+    start ??= now;
+    const t = durationMs > 0 ? Math.min(1, Math.max(0, (now - start) / durationMs)) : 1;
+    const next = Math.round(from + (to - from) * (1 - (1 - t) ** 3));
+    if (next !== last) {
+      last = next;
+      onFrame(next);
+    }
+    if (t < 1) rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(rafId);
+}
+
 export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
   value,
   duration = 0.4,
   className = '',
   pulseOnChange = true,
 }) => {
-  const prefersReducedMotion = useReducedMotion();
-  const safeValue = Number.isFinite(value) ? value : 0;
-  const motionVal = useMotionValue(safeValue);
-  const scaleVal = useMotionValue(1);
-  const rounded = useTransform(motionVal, (latest) => Math.round(latest));
-  const isFirstMount = useRef(true);
-  const prevValueRef = useRef(safeValue);
+  const safe = Number.isFinite(value) ? Math.round(value) : 0;
+  const [display, setDisplay] = useState(safe);
+  const [pulsing, setPulsing] = useState(false);
+  const shownRef = useRef(safe);
 
   useEffect(() => {
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      motionVal.set(safeValue);
-      scaleVal.set(1);
-      prevValueRef.current = safeValue;
+    if (shownRef.current === safe) return;
+    const from = shownRef.current;
+    if (shouldSkipMotion() || !Number.isFinite(duration) || duration <= 0 || typeof requestAnimationFrame !== 'function') {
+      shownRef.current = safe;
+      setDisplay(safe);
+      setPulsing(false);
       return;
     }
-
-    if (prevValueRef.current === safeValue) return;
-    prevValueRef.current = safeValue;
-
-    const isEink =
-      typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'eink';
-
-    if (prefersReducedMotion || isEink) {
-      motionVal.set(safeValue);
-      scaleVal.set(1);
-      return;
-    }
-
-    const countControls = animate(motionVal, safeValue, {
-      duration,
-      ease: [0.22, 1, 0.36, 1],
+    setPulsing(pulseOnChange);
+    return animateValue(from, safe, duration * 1000, (next) => {
+      shownRef.current = next;
+      setDisplay(next);
     });
-
-    const scaleControls = pulseOnChange
-      ? animate(scaleVal, [1, 1.14, 1], {
-          duration: 0.28,
-          times: [0, 0.35, 1],
-          ease: 'easeOut',
-        })
-      : null;
-
-    return () => {
-      countControls.stop();
-      scaleControls?.stop();
-    };
-  }, [safeValue, duration, motionVal, scaleVal, prefersReducedMotion, pulseOnChange]);
+  }, [safe, duration, pulseOnChange]);
 
   return (
-    <motion.span
-      style={{ scale: scaleVal }}
-      className={`inline-block tabular-nums origin-center ${className}`.trim()}
+    <span
+      onAnimationEnd={() => setPulsing(false)}
+      className={`inline-block tabular-nums origin-center ${pulsing ? 'counter-pulse' : ''} ${className}`.trim()}
     >
-      {rounded}
-    </motion.span>
+      {display}
+    </span>
   );
 };

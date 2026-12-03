@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowDown,
   ArrowUp,
@@ -637,10 +636,6 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
   const lang = t.language ?? 'pt-BR';
   const displayLabel = localizeFieldLabel(field, lang);
   const displayRollLabel = localizeFieldRollLabel(field, lang);
-  const prefersReducedMotion = useReducedMotion();
-  const isEinkTheme =
-    typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'eink';
-  const shouldReduceMotion = Boolean(prefersReducedMotion || isEinkTheme);
   const shouldShowEditStrip =
     mode === 'edicao' && (onToggleEdit ? Boolean(isEditOpen) : true);
   const dotConfig = resolveWodDotRatingConfig(field, card, rulePreset, systemId);
@@ -1126,14 +1121,9 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
               aria-valuenow={healthy}
             >
               {boxes.map((state, idx) => (
-                <motion.div
+                <div
                   key={idx}
                   aria-hidden="true"
-                  initial={false}
-                  animate={{ scale: state === 'healthy' ? 0.96 : 1 }}
-                  transition={
-                    shouldReduceMotion ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }
-                  }
                   style={
                     state === 'aggravated'
                       ? {
@@ -1156,11 +1146,11 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                       ? 'eink-health-solid v5-health-box--aggravated'
                       : state === 'superficial'
                         ? 'eink-health-slash v5-health-box--superficial'
-                        : 'v5-health-box--empty text-transparent'
+                        : 'v5-health-box--empty text-transparent seg-block--recessed'
                   }`}
                 >
                   {state === 'aggravated' ? 'X' : state === 'superficial' ? '/' : ''}
-                </motion.div>
+                </div>
               ))}
             </div>
 
@@ -1871,15 +1861,9 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                 onChangeValue(field.id, Math.round(ratio * max));
               }}
             >
-              <motion.div
-                className="h-full bg-[var(--accent-primary)]"
-                initial={false}
-                animate={{ width: `${fillPct}%` }}
-                transition={
-                  shouldReduceMotion
-                    ? { duration: 0 }
-                    : { duration: 0.38, ease: [0.22, 1, 0.36, 1] }
-                }
+              <div
+                className="meter-fill-bar h-full bg-[var(--accent-primary)]"
+                style={{ width: `${fillPct}%` }}
               />
               <span
                 aria-hidden="true"
@@ -1919,16 +1903,11 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                 const filled = idx < current;
                 const isSupDamaged = !filled && idx >= current && idx < current + wpSuperficial;
                 return (
-                  <motion.button
+                  <button
                     key={idx}
                     type="button"
                     aria-label={t.t('cards.setResourceAria', { label: displayLabel, value: idx + 1 })}
                     onClick={() => onChangeValue(field.id, idx + 1 === current ? idx : idx + 1)}
-                    initial={false}
-                    animate={{ scale: filled ? 1 : 0.95 }}
-                    transition={
-                      shouldReduceMotion ? { duration: 0 } : { duration: 0.16, ease: 'easeOut' }
-                    }
                     style={
                       isSupDamaged
                         ? {
@@ -1941,11 +1920,11 @@ export const FieldPrimitive: React.FC<FieldPrimitiveProps> = ({
                         : undefined
                     }
                     className={`seg-block cursor-pointer flex items-center justify-center font-mono-tech text-[10px] font-extrabold ${
-                      filled ? 'is-filled' : ''
+                      filled ? 'is-filled' : 'seg-block--recessed'
                     }`}
                   >
                     {isSupDamaged ? '/' : ''}
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>

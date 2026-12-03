@@ -1,5 +1,4 @@
 import React, { useId, useMemo, useState } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
 import { ArrowUpRight, ChevronDown, Lock, Plus, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { CharacterSheetState, XpRulePreset, XpUpgradeCategory } from '../core/sheetModel';
 import { AppLanguage, AppTranslations, getTranslations } from '../core/i18n';
@@ -85,10 +84,6 @@ export const XpUpgradeWorkspace: React.FC<XpUpgradeWorkspaceProps> = ({
   const [editingCostFieldId, setEditingCostFieldId] = useState<string | null>(null);
   const [customCostDraft, setCustomCostDraft] = useState('');
   const [pricingVersion, setPricingVersion] = useState(0);
-  const prefersReducedMotion = useReducedMotion();
-  const isEinkTheme =
-    typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'eink';
-  const shouldReduceMotion = Boolean(prefersReducedMotion || isEinkTheme);
   const [specOpen, setSpecOpen] = useState(false);
   const [specSkillId, setSpecSkillId] = useState('');
   const [specFocus, setSpecFocus] = useState('');
@@ -617,20 +612,10 @@ export const XpUpgradeWorkspace: React.FC<XpUpgradeWorkspaceProps> = ({
                 aria-valuenow={xpState.spent}
               >
                 {Array.from({ length: totalBlocks }).map((_, i) => (
-                  <motion.span
+                  <span
                     key={i}
-                    initial={false}
-                    animate={{ scale: i < filledBlocks ? 1 : 0.95 }}
-                    transition={
-                      shouldReduceMotion
-                        ? { duration: 0 }
-                        : {
-                            duration: 0.2,
-                            delay: i < filledBlocks ? i * 0.015 : 0,
-                            ease: 'easeOut',
-                          }
-                    }
-                    className={`seg-block ${i < filledBlocks ? 'is-filled' : ''}`}
+                    style={i < filledBlocks ? { transitionDelay: `${i * 15}ms` } : undefined}
+                    className={`seg-block ${i < filledBlocks ? 'is-filled' : 'seg-block--recessed'}`}
                   />
                 ))}
               </div>
