@@ -507,7 +507,7 @@ function HydratedAppWorkspace({
         createPresetBySystemId(sysId);
       const rawNext =
         typeof updater === 'function' ? updater(currentSheet) : updater;
-      const baseRev = markSystemDirty(sysId, currentSheet.revision);
+      const baseRev = markSystemDirty(sysId, currentSheet.revision, currentSheet.id);
       const nextSheet = {
         ...touchSheetMetadata(rawNext),
         revision: baseRev,
@@ -1444,7 +1444,6 @@ function HydratedAppWorkspace({
   ) => {
     void flushLocalPersistence();
     const existingTarget = workspaceRef.current.sheetsBySystem[targetSystemId];
-    const baseRev = markSystemDirty(targetSystemId, existingTarget?.revision);
 
     const customName = identity?.characterName?.trim() || identity?.name?.trim() || '';
     const baseFresh = createNewSheetForSystem(targetSystemId, {
@@ -1461,6 +1460,11 @@ function HydratedAppWorkspace({
       persistedSheetsRef.current.some((s) => resolveSheetRecordId(s) === defaultId) ||
       Boolean(existingTarget);
     const nextRecordId = hasCollision ? buildUniqueSheetId(targetSystemId) : defaultId;
+    const baseRev = markSystemDirty(
+      targetSystemId,
+      nextRecordId === existingTarget?.id ? existingTarget?.revision : 1,
+      nextRecordId,
+    );
 
     if (targetSystemId === 'blank') {
       const blank: CharacterSheetState = {
@@ -1527,13 +1531,17 @@ function HydratedAppWorkspace({
     void flushLocalPersistence();
     const targetSystemId: SystemId = 'wod';
     const existingTarget = workspaceRef.current.sheetsBySystem[targetSystemId];
-    const baseRev = markSystemDirty(targetSystemId, existingTarget?.revision);
 
     const defaultId = resolveSheetRecordId(builtSheet);
     const hasCollision =
       persistedSheetsRef.current.some((s) => resolveSheetRecordId(s) === defaultId) ||
       Boolean(existingTarget);
     const nextRecordId = hasCollision ? buildUniqueSheetId(targetSystemId) : defaultId;
+    const baseRev = markSystemDirty(
+      targetSystemId,
+      nextRecordId === existingTarget?.id ? existingTarget?.revision : 1,
+      nextRecordId,
+    );
 
     const finalSheet: CharacterSheetState = withSafeXpState({
       ...builtSheet,
@@ -1712,10 +1720,15 @@ function HydratedAppWorkspace({
   const handleLoadPreset = (presetId: SystemId) => {
     void flushLocalPersistence();
     const existingTarget = workspaceRef.current.sheetsBySystem[presetId];
-    const baseRev = markSystemDirty(presetId, existingTarget?.revision);
+    const presetBase = createPresetBySystemId(presetId);
+    const baseRev = markSystemDirty(
+      presetId,
+      presetBase.id === existingTarget?.id ? existingTarget?.revision : 1,
+      presetBase.id,
+    );
 
     const fresh: CharacterSheetState = {
-      ...createPresetBySystemId(presetId),
+      ...presetBase,
       revision: baseRev,
     };
     setWorkspace((prevWs) => ({
@@ -2823,6 +2836,7 @@ function HydratedAppWorkspace({
             };
             await sheetsStoreRef.current.saveSheet(sheetToPersist);
             if (importMode === 'overwrite' || !hasExistingInSystem) {
+              markSystemDirty(nextSys, sheetToPersist.revision, resolvedId);
               nextMap[nextSys] = sheetToPersist;
             }
             lastSystemId = nextSys;
@@ -2855,6 +2869,11 @@ function HydratedAppWorkspace({
           if (!restoredMap[nextActiveSys]) {
             restoredMap[nextActiveSys] = createDefaultSheet();
           }
+          for (const [sysId, restoredSheet] of Object.entries(restoredMap)) {
+            if (restoredSheet) {
+              markSystemDirty(sysId as SystemId, restoredSheet.revision, resolveSheetRecordId(restoredSheet));
+            }
+          }
           setWorkspace({
             activeSystemId: nextActiveSys,
             sheetsBySystem: restoredMap,
@@ -2870,6 +2889,7 @@ function HydratedAppWorkspace({
           void flushLocalPersistence();
           const normalized = withSafeXpState(next);
           const nextId = detectSystemId(normalized);
+          markSystemDirty(nextId, normalized.revision, resolveSheetRecordId(normalized));
           setWorkspace((prevWs) => ({
             activeSystemId: nextId,
             sheetsBySystem: {

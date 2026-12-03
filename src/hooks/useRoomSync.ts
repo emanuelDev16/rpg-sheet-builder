@@ -78,6 +78,10 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
   let lastMirroredDigest = options.initialBootstrap.lastMirroredDigest;
   const baseRevisions: Partial<Record<SystemId, number>> = { ...options.initialBootstrap.baseRevisions };
   const dirtySystems: Partial<Record<SystemId, boolean>> = { ...options.initialBootstrap.dirtySystems };
+  const sheetIdsBySystem: Partial<Record<SystemId, string>> = {};
+  for (const [sys, s] of Object.entries(options.getWorkspace().sheetsBySystem) as Array<[SystemId, WorkspaceState['sheetsBySystem'][SystemId]]>) {
+    if (s?.id) sheetIdsBySystem[sys] = s.id;
+  }
   let backgroundDisabled = false, disposed = false, syncRunId = 0;
   let inFlightFlushDigest: string | null = null;
   let editTimer: ReturnType<typeof setTimeout> | null = null, scheduleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,6 +96,15 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
   };
   const persistMeta = (ts: number, mirroredDigest: string) =>
     writeMeta({ updatedAtMillis: ts, lastMirroredDigest: mirroredDigest, baseRevisions: { ...baseRevisions }, dirtySystems: { ...dirtySystems } });
+  const syncSheetIdentity = (ws: WorkspaceState, sysId: SystemId) => {
+    const active = ws.sheetsBySystem[sysId];
+    if (!active?.id) return;
+    const prevId = sheetIdsBySystem[sysId];
+    if (prevId !== undefined && prevId !== active.id) {
+      baseRevisions[sysId] = active.revision ?? 1;
+    }
+    sheetIdsBySystem[sysId] = active.id;
+  };
   const setState = (next: RoomSyncIndicatorState) => {
     state = next;
     options.onStateChange(next);
@@ -121,15 +134,30 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
   };
   const adoptRemote = (reconciledWs: WorkspaceState, reconciledTs: number) => {
     if (editTimer !== null) { clearTimeout(editTimer); editTimer = null; }
+    const localWs = options.getWorkspace();
     const migrated = options.normalizeAdoptedWorkspace ? options.normalizeAdoptedWorkspace(reconciledWs) : reconciledWs;
-    for (const [sys, s] of Object.entries(migrated.sheetsBySystem) as Array<[SystemId, WorkspaceState['sheetsBySystem'][SystemId]]>) {
-      if (s) { baseRevisions[sys] = s.revision ?? 1; dirtySystems[sys] = false; }
+    const mergedSheets = { ...migrated.sheetsBySystem };
+    let preservedDirty = false;
+    for (const [sys, isDirty] of Object.entries(dirtySystems) as Array<[SystemId, boolean | undefined]>) {
+      if (isDirty && localWs.sheetsBySystem[sys]) {
+        mergedSheets[sys] = localWs.sheetsBySystem[sys];
+        preservedDirty = true;
+      }
     }
-    const adoptedDigest = computeWorkspaceDigest(migrated);
+    const finalWs = preservedDirty ? { ...migrated, sheetsBySystem: mergedSheets } : migrated;
+    for (const [sys, s] of Object.entries(finalWs.sheetsBySystem) as Array<[SystemId, WorkspaceState['sheetsBySystem'][SystemId]]>) {
+      if (!s) continue;
+      if (s.id) sheetIdsBySystem[sys] = s.id;
+      if (!dirtySystems[sys]) {
+        baseRevisions[sys] = s.revision ?? 1;
+        dirtySystems[sys] = false;
+      }
+    }
+    const adoptedDigest = computeWorkspaceDigest(finalWs);
     updatedAtMillis = reconciledTs;
     lastMirroredDigest = adoptedDigest;
     persistMeta(reconciledTs, adoptedDigest);
-    options.onAdoptRemoteWorkspace(migrated);
+    options.onAdoptRemoteWorkspace(finalWs);
     const syncedAt = now();
     setState({ phase: 'synced', nextSyncAtMillis: syncedAt + ROOM_PERIODIC_SYNC_INTERVAL_MS, lastSyncedAtMillis: syncedAt, conflict: null });
   };
@@ -204,6 +232,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
   };
   const executeSync = async (targetWs: WorkspaceState, ts: number, flashOnSuccess = false) => {
     const runId = ++syncRunId, sysId = targetWs.activeSystemId;
+    syncSheetIdentity(targetWs, sysId);
     const baseRevision = baseRevisions[sysId] ?? targetWs.sheetsBySystem[sysId]?.revision ?? 1;
     setState({ phase: 'syncing', nextSyncAtMillis: null, lastSyncedAtMillis: state.lastSyncedAtMillis, conflict: state.conflict });
     const outcome = await pushWorkspace(targetWs, ts, baseRevision, runId);
@@ -216,6 +245,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     if (observedStatus === 404 || observedStatus === 405 || observedStatus === 401) { haltBackground(observedStatus); return 'halted' as const; }
     const localWs = options.getWorkspace();
     const activeSys = localWs.activeSystemId;
+    syncSheetIdentity(localWs, activeSys);
     const reconciled = reconcileWorkspaceWithMirror(localWs, updatedAtMillis, remoteMirror, {
       hadLocalWorkspace,
       isDirty: Boolean(dirtySystems[activeSys]),
@@ -240,6 +270,7 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     setState({ phase: 'syncing', nextSyncAtMillis: null, lastSyncedAtMillis: state.lastSyncedAtMillis });
     if ((await fetchCheckedAndReconcile(true, runId)) !== 'keep_local') return;
     const currentWs = options.getWorkspace();
+    syncSheetIdentity(currentWs, currentWs.activeSystemId);
     const baseRevision = baseRevisions[currentWs.activeSystemId] ?? currentWs.sheetsBySystem[currentWs.activeSystemId]?.revision ?? 1;
     const outcome = await pushWorkspace(currentWs, updatedAtMillis, baseRevision, runId);
     if (!disposed && runId === syncRunId) handleMirrorOutcome(currentWs, baseRevision, outcome, false, options.messages.periodicFailed);
@@ -249,7 +280,13 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
     dispose() { disposed = true; syncRunId += 1; clearTimers(); },
     onWorkspaceChange(ws: WorkspaceState) {
       if (disposed || backgroundDisabled || computeWorkspaceDigest(ws) === lastMirroredDigest) return;
+      syncSheetIdentity(ws, ws.activeSystemId);
       updatedAtMillis = Math.max(now(), updatedAtMillis + 1);
+      if (state.phase === 'conflict') {
+        dirtySystems[ws.activeSystemId] = true;
+        persistMeta(updatedAtMillis, lastMirroredDigest);
+        return;
+      }
       persistMeta(updatedAtMillis, lastMirroredDigest);
       if (editTimer !== null) clearTimeout(editTimer);
       setState({ phase: 'scheduled', nextSyncAtMillis: now() + ROOM_EDIT_DEBOUNCE_MS, lastSyncedAtMillis: state.lastSyncedAtMillis });
@@ -267,8 +304,13 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
       const ws = options.getWorkspace(), digest = computeWorkspaceDigest(ws);
       if (digest === lastMirroredDigest || digest === inFlightFlushDigest) return;
       if (editTimer !== null) { clearTimeout(editTimer); editTimer = null; }
+      if (state.phase === 'conflict') {
+        persistMeta(updatedAtMillis, lastMirroredDigest);
+        return;
+      }
       updatedAtMillis = Math.max(now(), updatedAtMillis + 1);
       persistMeta(updatedAtMillis, lastMirroredDigest);
+      syncSheetIdentity(ws, ws.activeSystemId);
       const baseRevision = baseRevisions[ws.activeSystemId] ?? ws.sheetsBySystem[ws.activeSystemId]?.revision ?? 1;
       const keepalive = isWithinKeepaliveLimit(ws, baseRevision, updatedAtMillis, digest);
       const runId = ++syncRunId;
@@ -280,8 +322,12 @@ export function createRoomSyncController(options: RoomSyncControllerOptions) {
         if (inFlightFlushDigest === digest) inFlightFlushDigest = null;
       }
     },
-    markSystemDirty(sysId: SystemId, fallbackRevision?: number): number {
-      const baseRev = baseRevisions[sysId] ?? fallbackRevision ?? 1;
+    markSystemDirty(sysId: SystemId, fallbackRevision?: number, sheetId?: string): number {
+      const baseRev =
+        sheetId && sheetIdsBySystem[sysId] !== undefined && sheetIdsBySystem[sysId] !== sheetId
+          ? fallbackRevision ?? 1
+          : baseRevisions[sysId] ?? fallbackRevision ?? 1;
+      if (sheetId) sheetIdsBySystem[sysId] = sheetId;
       baseRevisions[sysId] = baseRev;
       dirtySystems[sysId] = true;
       return baseRev;
@@ -309,6 +355,7 @@ export function useRoomSync(params: UseRoomSyncParams) {
     lastSyncedAtMillis: params.initialBootstrap.lastMirroredDigest ? params.initialBootstrap.updatedAtMillis : null,
   }));
   const latestRef = useRef(params); latestRef.current = params;
+  const lastHandledWorkspaceRef = useRef(params.workspace);
   const controllerRef = useRef<ReturnType<typeof createRoomSyncController> | null>(null);
   const ensureController = () => (controllerRef.current ??= createRoomSyncController({
     initialBootstrap: latestRef.current.initialBootstrap, hadPersistedLocal: latestRef.current.hadPersistedLocal,
@@ -329,10 +376,15 @@ export function useRoomSync(params: UseRoomSyncParams) {
     window.addEventListener('pagehide', onPageHide); document.addEventListener('visibilitychange', onVisibility);
     return () => { window.removeEventListener('pagehide', onPageHide); document.removeEventListener('visibilitychange', onVisibility); ctrl.dispose(); controllerRef.current = null; };
   }, []);
-  useEffect(() => { ensureController().onWorkspaceChange(params.workspace); }, [params.workspace]);
+  useEffect(() => {
+    if (lastHandledWorkspaceRef.current === params.workspace) return;
+    lastHandledWorkspaceRef.current = params.workspace;
+    ensureController().onWorkspaceChange(params.workspace);
+  }, [params.workspace]);
   return {
     roomSyncState,
-    markSystemDirty: (sysId: SystemId, fallbackRevision?: number) => ensureController().markSystemDirty(sysId, fallbackRevision),
+    markSystemDirty: (sysId: SystemId, fallbackRevision?: number, sheetId?: string) =>
+      ensureController().markSystemDirty(sysId, fallbackRevision, sheetId),
     forceRoomSync: () => ensureController().forceSync(),
   };
 }
