@@ -31,35 +31,6 @@ import {
 } from './paperSheetModel.ts';
 import { type CharacterSheetState } from './sheetModel.ts';
 
-export const QSS_VARIABLES_GUIDE = `/* ==========================================================================
-   TOKENS DE ESTILO — BURGUNDY WINE + SOFT CREAM + DEEP BLACK (PYSIDE6 / QSS)
-   Substitua os tokens abaixo nos seletores QWidget / QFrame / QPushButton.
-   ========================================================================== */
-:root {
-  --bg-canvas: #F8F1E7;
-  --bg-card: #FFFDF9;
-  --bg-card-alt: #F3E9DB;
-  --bg-header-strip: #EFE3D2;
-  --border-ink: #0B0B0B;
-  --border-subtle: #DFD2C0;
-  --border-width: 1.5px;
-  --border-width-strong: 2px;
-  --radius-card: 10px;
-  --radius-control: 6px;
-  --ink-primary: #0B0B0B;
-  --ink-secondary: #3D332D;
-  --ink-muted: #574D45;
-  --ink-inverse: #F8F1E7;
-  --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Consolas', monospace;
-  --font-ui: 'DM Sans', 'Segoe UI', sans-serif;
-  --accent-black: #0B0B0B;
-  --accent-wine: #5B0F18;
-  --accent-wine-soft: #E9D7D6;
-  --accent-cream-badge: #EFE3D2;
-  --accent-danger: #B91C1C;
-}`;
-
 export function escapeHtml(text: string): string {
   return String(text ?? '')
     .replace(/&/g, '&amp;')
@@ -807,6 +778,7 @@ function renderGenericPagesHtml(model: PaperSheetModel): string {
 
 const STANDALONE_PAPER_CSS = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { color-scheme: light; }
   body {
     font-family: 'DM Sans', 'Segoe UI', Arial, sans-serif;
     color: #0B0B0B;
@@ -1374,7 +1346,7 @@ const STANDALONE_PAPER_CSS = `
   @page cyberpunk { size: A4 portrait; margin: 8mm; }
   @media print {
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { background: #FFFFFF !important; padding: 0 !important; display: block !important; }
+    html, body { background: #FFFFFF !important; color: #0B0B0B !important; color-scheme: light !important; padding: 0 !important; display: block !important; }
     .paper-print-root { max-width: none !important; display: block !important; }
     .paper-page {
       box-shadow: none !important;
@@ -1455,7 +1427,6 @@ export function generateSingleFilePureHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(pageTitle)}</title>
   <style>
-${QSS_VARIABLES_GUIDE}
 ${STANDALONE_PAPER_CSS}
   </style>
 </head>

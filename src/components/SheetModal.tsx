@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Download,
-  Copy,
-  Check,
   Upload,
   Printer,
   BookmarkPlus,
@@ -42,7 +40,7 @@ import {
   type TranslateFn,
 } from '../core/i18n';
 import { localizeSystemName } from '../core/presetI18n';
-import { generateSingleFilePureHtml, QSS_VARIABLES_GUIDE } from '../core/pureHtmlExporter';
+import { generateSingleFilePureHtml } from '../core/pureHtmlExporter';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { WodCreationWizard } from './WodCreationWizard';
 
@@ -376,7 +374,6 @@ export const SheetModal: React.FC<SheetModalProps> = ({
   const [snapshots, setSnapshots] = useState<WorkspaceSnapshotMetadata[]>([]);
   const [snapshotsExpanded, setSnapshotsExpanded] = useState(false);
   const [restoringSnapshotId, setRestoringSnapshotId] = useState<string | null>(null);
-  const [copiedQss, setCopiedQss] = useState(false);
   const [selectedSystem, setSelectedSystem] = useState<SystemId>(activeSystemId);
   const [wodCreationMode, setWodCreationMode] = useState<'quick' | 'wizard'>('quick');
   const [selectedWodEdition, setSelectedWodEdition] = useState<WodEdition>(() =>
@@ -521,16 +518,6 @@ export const SheetModal: React.FC<SheetModalProps> = ({
       setImportError(t.t('modal.errRestoreSnapshot'));
     } finally {
       setRestoringSnapshotId(null);
-    }
-  };
-
-  const handleCopyQss = async () => {
-    try {
-      await navigator.clipboard.writeText(QSS_VARIABLES_GUIDE);
-      setCopiedQss(true);
-      setTimeout(() => setCopiedQss(false), 1800);
-    } catch {
-      // Fallback ignored in headless
     }
   };
 
@@ -1225,29 +1212,6 @@ export const SheetModal: React.FC<SheetModalProps> = ({
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0 text-[var(--accent-wine)]" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-3">
-                <span className="font-mono-tech text-[11px] text-[var(--ink-muted)]">
-                  {t.t('modal.qssTokensTitle')}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleCopyQss}
-                  className="cyber-btn-outline min-h-[36px] px-3 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {copiedQss ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[var(--accent-wine)]" aria-hidden="true" />
-                      <span>{t.copiedQss}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{t.copyQss}</span>
-                    </>
-                  )}
                 </button>
               </div>
               </div>

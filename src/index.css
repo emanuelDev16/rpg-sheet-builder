@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "./styles/paperPrint.css";
 
 /* ============================================================================
    GRIDSHEET — MULTI-THEME DESIGN TOKENS (light | dark | eink)
@@ -3240,26 +3239,5 @@ div:has(> [data-testid="home-rules-drawer"]) {
   .dnd5e-grimoire-trigger-btn.is-empty {
     color: GrayText !important;
     border-color: GrayText !important;
-  }
-}
-
-/* Final cascade guard for Ctrl+P isolation */
-@media print {
-  html body #root > .app-screen-root,
-  body .app-screen-root,
-  .app-screen-root,
-  .print-only-header,
-  .no-print {
-    display: none !important;
-    visibility: hidden !important;
-  }
-
-  html body #root > .paper-print-root,
-  body .paper-print-root,
-  .paper-print-root {
-    display: block !important;
-    position: static !important;
-    width: 100% !important;
-    visibility: visible !important;
   }
 }
