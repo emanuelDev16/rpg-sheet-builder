@@ -586,8 +586,9 @@ function HydratedAppWorkspace({
       touchstones: sheet.touchstones,
       meritsFlaws: sheet.meritsFlaws,
       havens: sheet.havens,
+      relationshipMap: sheet.relationshipMap,
     }),
-    [activeSystemId, rulePreset, sheet.touchstones, sheet.meritsFlaws, sheet.havens],
+    [activeSystemId, rulePreset, sheet.touchstones, sheet.meritsFlaws, sheet.havens, sheet.relationshipMap],
   );
 
   const filteredCards = useMemo(

@@ -889,3 +889,66 @@ test('printActiveSheetView falls back to receiver-bound globalThis.setTimeout/cl
     globalThis.clearTimeout = origClearTimeout;
   }
 });
+
+test('generateSingleFilePureHtml renders dedicated A4 SVG Relationship Map page when populated and omits when empty', () => {
+  const v5Base = createWorldOfDarknessV5Sheet();
+  const v5EmptyHtml = generateSingleFilePureHtml(
+    { ...v5Base, relationshipMap: { nodes: [], edges: [] } },
+    'pt-BR',
+  );
+  assert.doesNotMatch(v5EmptyHtml, /data-paper-page="3"/);
+  assert.doesNotMatch(v5EmptyHtml, /data-testid="pure-html-relationship-map"/);
+
+  const v20EmptyHtml = generateSingleFilePureHtml(createWorldOfDarknessSheet(), 'en');
+  assert.doesNotMatch(v20EmptyHtml, /data-paper-page="3"/);
+  assert.doesNotMatch(v20EmptyHtml, /data-testid="pure-html-relationship-map"/);
+
+  const populatedMap = {
+    nodes: [
+      { id: 'n_pc', label: 'Julian Cross', kind: 'pc' as const, role: 'Neonate Ventrue', notes: 'Controla o distrito financeiro.', x: 500, y: 350 },
+      { id: 'n_ally', label: 'Helena Vance', kind: 'ally' as const, role: 'Arcontisa', notes: 'Protege o refúgio sul.', x: 240, y: 180 },
+      { id: 'n_rival', label: 'Marcus Vane', kind: 'rival' as const, role: 'Primógeno Toreador', notes: 'Disputa influência no Elysium.', x: 760, y: 220 },
+    ],
+    edges: [
+      { id: 'e_bond', sourceId: 'n_pc', targetId: 'n_ally', label: 'Pacto Antigo', tone: 'bond' as const, directional: false },
+      { id: 'e_neutral', sourceId: 'n_ally', targetId: 'n_rival', label: 'Trégua Fria', tone: 'neutral' as const, directional: false },
+      { id: 'e_strain', sourceId: 'n_pc', targetId: 'n_rival', label: 'Desconfiança', tone: 'strain' as const, directional: true },
+      { id: 'e_hostile', sourceId: 'n_rival', targetId: 'n_pc', label: 'Vendeta', tone: 'hostile' as const, directional: true },
+    ],
+  };
+
+  for (const printStyle of ['gothic-crimson', 'classic-bw', 'minimal'] as const) {
+    const v5Html = generateSingleFilePureHtml({ ...v5Base, relationshipMap: populatedMap }, 'pt-BR', { printStyle });
+    assert.match(v5Html, /data-paper-page="3"/);
+    assert.match(v5Html, /data-testid="pure-html-relationship-map"/);
+    assert.match(v5Html, /<svg[^>]*viewBox="0 0 1000 700"/);
+    assert.match(v5Html, /stroke-dasharray="10 6"/);
+    assert.match(v5Html, /stroke-dasharray="3 5"/);
+    assert.match(v5Html, /paper-relmap-edge--hostile/);
+    assert.match(v5Html, /Julian Cross/);
+    assert.match(v5Html, /Arcontisa/);
+    assert.match(v5Html, /Disputa influência no Elysium\./);
+    assert.match(v5Html, /Pacto Antigo/);
+    assert.match(v5Html, /Vendeta/);
+    assert.match(v5Html, /3 \/ 3/);
+  }
+
+  const v20Html = generateSingleFilePureHtml({ ...createWorldOfDarknessSheet(), relationshipMap: populatedMap }, 'en');
+  assert.match(v20Html, /data-paper-page="3"/);
+  assert.match(v20Html, /data-testid="pure-html-relationship-map"/);
+  assert.match(v20Html, /data-testid="pure-html-relmap-svg"/);
+  assert.match(v20Html, /data-testid="pure-html-relmap-legend"/);
+
+  // Border coordinates [1000, 0] map into safe viewBox inset [76..924, 28..672] so 148x52 node boxes never clip
+  const borderHtml = generateSingleFilePureHtml(
+    {
+      ...v5Base,
+      relationshipMap: {
+        nodes: [{ id: 'n_edge', label: 'Borda Leste', kind: 'contact', x: 1000, y: 0 }],
+        edges: [],
+      },
+    },
+    'pt-BR',
+  );
+  assert.match(borderHtml, /transform="translate\(924, 28\)"/);
+});

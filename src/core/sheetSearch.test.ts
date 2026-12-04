@@ -149,3 +149,78 @@ test('filterCardsByQuery indexes V5 touchstones, V5/V20 meritsFlaws, and havens 
   );
   assert.equal(dnd.cards.some((c) => c.id === 'card_wod_dossier'), false);
 });
+
+test('filterCardsByQuery and countStructuredWodMatches index WoD relationshipMap node labels, roles, notes, and edge labels', () => {
+  const relMap = {
+    nodes: [
+      { id: 'n_pc', label: 'Elena Moretti', kind: 'pc' as const, role: 'Neófita Lasombra', notes: 'Abriga segredo do sabá.', x: 500, y: 350 },
+      { id: 'n_rival', label: 'Viktor Kael', kind: 'rival' as const, role: 'Xerife da Camarilla', notes: 'Patrulha o cais sul.', x: 250, y: 200 },
+    ],
+    edges: [
+      { id: 'e_1', sourceId: 'n_rival', targetId: 'n_pc', label: 'Caçada de Sangue', tone: 'hostile' as const, directional: true },
+    ],
+  };
+
+  const v5 = createWorldOfDarknessV5Sheet();
+  const v5Tab2Cards = v5.cards.filter((c) => c.tab === 'magias');
+  const v5Ctx = {
+    systemId: 'wod' as const,
+    rulePreset: 'vampire-v5' as const,
+    relationshipMap: relMap,
+  };
+
+  // Node label
+  const nodeLabelHit = filterCardsByQuery(v5Tab2Cards, 'Viktor Kael', v5Ctx);
+  assert.equal(nodeLabelHit.length, 1);
+  assert.equal(nodeLabelHit[0].card.id, 'card_wod_dossier');
+  assert.equal(nodeLabelHit[0].structuredMatchesCount, 1);
+
+  // Node role (accent-insensitive)
+  const roleHit = filterCardsByQuery(v5Tab2Cards, 'Neofita Lasombra', v5Ctx);
+  assert.equal(roleHit.length, 1);
+  assert.equal(roleHit[0].card.id, 'card_wod_dossier');
+
+  // Node notes
+  const notesHit = filterCardsByQuery(v5Tab2Cards, 'Patrulha o cais sul', v5Ctx);
+  assert.equal(notesHit.length, 1);
+  assert.equal(notesHit[0].card.id, 'card_wod_dossier');
+
+  // Edge label
+  const edgeHit = filterCardsByQuery(v5Tab2Cards, 'Cacada de Sangue', v5Ctx);
+  assert.equal(edgeHit.length, 1);
+  assert.equal(edgeHit[0].card.id, 'card_wod_dossier');
+
+  // V20 also indexes relationshipMap
+  const v20 = createWorldOfDarknessSheet();
+  const v20Tab2Cards = v20.cards.filter((c) => c.tab === 'magias');
+  const v20Hit = filterCardsByQuery(v20Tab2Cards, 'Xerife da Camarilla', {
+    systemId: 'wod',
+    rulePreset: 'storyteller-v20',
+    relationshipMap: relMap,
+  });
+  assert.equal(v20Hit.length, 1);
+  assert.equal(v20Hit[0].card.id, 'card_wod_dossier');
+
+  // Non-matching query and non-WoD/custom presets return 0
+  assert.equal(countStructuredWodMatches(v5Ctx, normalizeSearchText('Inexistente_999')), 0);
+  assert.equal(
+    countStructuredWodMatches({ systemId: 'dnd5e', rulePreset: 'vampire-v5', relationshipMap: relMap }, normalizeSearchText('Viktor Kael')),
+    0,
+  );
+  assert.equal(
+    countStructuredWodMatches({ systemId: 'wod', rulePreset: 'custom', relationshipMap: relMap }, normalizeSearchText('Viktor Kael')),
+    0,
+  );
+
+  // Partial/corrupted relationshipMap payloads never throw during search
+  const partialCtx = {
+    systemId: 'wod' as const,
+    rulePreset: 'vampire-v5' as const,
+    relationshipMap: {
+      nodes: [{ id: 'n_bad', label: 123 as unknown as string, kind: 'ally' as const, role: { bad: 1 } as unknown as string, x: 0, y: 0 }],
+      edges: undefined as unknown as typeof relMap.edges,
+    },
+  };
+  assert.equal(filterCardsByQuery(v5Tab2Cards, 'relacoes', partialCtx)[0]?.structuredMatchesCount, 1);
+  assert.equal(countStructuredWodMatches(partialCtx, normalizeSearchText('123')), 0);
+});

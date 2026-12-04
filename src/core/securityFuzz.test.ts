@@ -196,6 +196,19 @@ describe('security fuzzing — standalone HTML exporter, URL sanitizer & CSP', (
             meritsFlaws: [{ id: 'mf_f', kind: 'flaw', name: v2, rating: 2, notes: v1 }],
             havens: [{ id: 'hv_f', name: v3, location: v1, rating: 3, traits: [v1, v2], notes: v2 }],
             rollLogs: [{ id: 'rl_f', timestamp: v1, label: v2, total: 5, formula: v3, breakdown: v1 }],
+            ...(kind === 'v5' || kind === 'v20'
+              ? {
+                  relationshipMap: {
+                    nodes: [
+                      { id: `n_${v1}`, label: v1, kind: 'pc' as const, role: v2, notes: v3, x: 0, y: 0 },
+                      { id: 'n_2', label: v2, kind: 'rival' as const, role: v3, notes: v1, x: 1000, y: 700 },
+                    ],
+                    edges: [
+                      { id: `e_${v2}`, sourceId: `n_${v1}`, targetId: 'n_2', label: v3, tone: 'hostile' as const, directional: true },
+                    ],
+                  },
+                }
+              : {}),
             ...(kind === 'cyberpunk'
               ? {
                   cyberpunkState: {
