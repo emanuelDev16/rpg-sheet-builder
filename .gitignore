@@ -19,3 +19,7 @@ android/app/src/main/assets/presets/
 # Nested IDE metadata folders
 .idea/
 
+# Playwright E2E artifacts
+playwright-report/
+test-results/
+
