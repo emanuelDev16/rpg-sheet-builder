@@ -1,6 +1,7 @@
 import type { SystemId, SystemOption } from './sheetModel.ts';
 import { CYBERPUNK_EN, CYBERPUNK_ES, CYBERPUNK_PT_BR } from './i18n/cyberpunk.ts';
 import { DND5E_EN, DND5E_ES, DND5E_PT_BR } from './i18n/dnd5e.ts';
+import { ONLINE_EN, ONLINE_ES, ONLINE_PT_BR } from './i18n/online.ts';
 import { WOD_EN, WOD_ES, WOD_PT_BR } from './i18n/wod.ts';
 
 export type AppLanguage = 'pt-BR' | 'en' | 'es';
@@ -47,6 +48,7 @@ export function readStoredLanguage(): AppLanguage {
 const PT_BR_DICT = {
   ...CYBERPUNK_PT_BR,
   ...DND5E_PT_BR,
+  ...ONLINE_PT_BR,
   ...WOD_PT_BR,
   // Systems
   'system.default.label': 'SISTEMA GENÉRICO EXEMPLO (D20)',
@@ -69,6 +71,7 @@ const PT_BR_DICT = {
   // TopBar
   'topBar.ariaHeader': 'Barra superior técnica',
   'topBar.home': '// INÍCIO',
+  'topBar.online': '// MESA ONLINE',
   'topBar.systemCodeAria': 'Identificador do sistema',
   'topBar.systemLabel': 'SISTEMA:',
   'topBar.systemAria': 'Trocar sistema de RPG',
@@ -942,6 +945,7 @@ export const PT_BR: TranslationDictionary = PT_BR_DICT;
 export const EN: TranslationDictionary = {
   ...CYBERPUNK_EN,
   ...DND5E_EN,
+  ...ONLINE_EN,
   ...WOD_EN,
   // Systems
   'system.default.label': 'GENERIC EXAMPLE SYSTEM (D20)',
@@ -964,6 +968,7 @@ export const EN: TranslationDictionary = {
   // TopBar
   'topBar.ariaHeader': 'Top technical bar',
   'topBar.home': '// HOME',
+  'topBar.online': '// ONLINE',
   'topBar.systemCodeAria': 'System identifier',
   'topBar.systemLabel': 'SYSTEM:',
   'topBar.systemAria': 'Switch RPG system',
@@ -1832,6 +1837,7 @@ export const EN: TranslationDictionary = {
 export const ES: TranslationDictionary = {
   ...CYBERPUNK_ES,
   ...DND5E_ES,
+  ...ONLINE_ES,
   ...WOD_ES,
   // Systems
   'system.default.label': 'SISTEMA GENÉRICO EJEMPLO (D20)',
@@ -1854,6 +1860,7 @@ export const ES: TranslationDictionary = {
   // TopBar
   'topBar.ariaHeader': 'Barra superior técnica',
   'topBar.home': '// INICIO',
+  'topBar.online': '// MESA ONLINE',
   'topBar.systemCodeAria': 'Identificador del sistema',
   'topBar.systemLabel': 'SISTEMA:',
   'topBar.systemAria': 'Cambiar sistema de RPG',
@@ -2829,6 +2836,7 @@ export interface AppTranslations {
   topBar: {
     ariaHeader: string;
     home: string;
+    online: string;
     systemCodeAria: string;
     systemLabel: string;
     systemAria: string;
@@ -3000,6 +3008,7 @@ export function getTranslations(lang: AppLanguage): AppTranslations {
     topBar: {
       ariaHeader: t('topBar.ariaHeader'),
       home: t('topBar.home'),
+      online: t('topBar.online'),
       systemCodeAria: t('topBar.systemCodeAria'),
       systemLabel: t('topBar.systemLabel'),
       systemAria: t('topBar.systemAria'),

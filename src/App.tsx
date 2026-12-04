@@ -106,6 +106,7 @@ import { SheetModal } from './components/SheetModal';
 import { ProgressionWorkspace } from './components/progression/ProgressionWorkspace';
 import { HomeSheetItem, HomeSystemItem, HomeView } from './components/HomeView';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import type { CampaignSheetRecord } from './core/online/types';
 
 const RulesSearchPanel = lazy(() =>
   import('./components/RulesSearchPanel').then((m) => ({ default: m.RulesSearchPanel })),
@@ -117,6 +118,7 @@ const RollDiceChips = lazy(() =>
   import('./components/RollLogSidebar').then((m) => ({ default: m.RollDiceChips })),
 );
 const WodRelationshipMapView = lazy(() => import('./components/wod/WodRelationshipMapView'));
+const OnlineLobbyView = lazy(() => import('./components/online/OnlineLobbyView'));
 
 function LazySectionFallback({ label }: { label: string }) {
   return (
@@ -300,7 +302,8 @@ function HydratedAppWorkspace({
 }: HydratedAppWorkspaceProps) {
   const hydrated = use(hydrationResource.promise);
   const [workspace, setWorkspace] = useState<WorkspaceState>(hydrated.workspace);
-  const [activeView, setActiveView] = useState<'home' | 'sheet'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'sheet' | 'online'>('home');
+  const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [homeRulesOpen, setHomeRulesOpen] = useState(false);
   const homeRulesDrawerRef = useRef<HTMLElement>(null);
   const homeRulesCloseBtnRef = useRef<HTMLButtonElement>(null);
@@ -1460,6 +1463,12 @@ function HydratedAppWorkspace({
           setShowRelationshipMap(false);
           setActiveView('home');
         }}
+        onGoOnline={() => {
+          setMobileSidebarOpen(false);
+          setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
+          setActiveView('online');
+        }}
         onChangeSystemCode={(systemCode) => setSheet((prev) => ({ ...prev, systemCode }))}
         onSwitchSystem={handleSwitchSystem}
         onChangeLanguage={onChangeLanguage}
@@ -1562,6 +1571,32 @@ function HydratedAppWorkspace({
             </div>
           )}
         </>
+      ) : activeView === 'online' ? (
+        <Suspense fallback={<LazySectionFallback label={t.t('online.loading')} />}>
+          <OnlineLobbyView
+            activeSheet={sheet}
+            activeSystemId={activeSystemId}
+            activeCampaignId={activeCampaignId}
+            onSelectCampaignId={setActiveCampaignId}
+            onOpenPartySheet={async (record: CampaignSheetRecord, _readOnly: boolean) => {
+              await flushLocalPersistence();
+              const normalized = withSafeXpState({ ...record.payload, id: record.sheetId });
+              const sysId = detectSystemId(normalized);
+              setWorkspace((prevWs) => ({
+                activeSystemId: sysId,
+                sheetsBySystem: { ...prevWs.sheetsBySystem, [sysId]: normalized },
+              }));
+              setActiveTab('geral');
+              setShowRelationshipMap(false);
+              setMode('jogo');
+              setActiveView('sheet');
+              triggerFlash(t.t('online.sheetOpenedFlash', { name: normalized.characterName }));
+            }}
+            onBackToSheet={() => setActiveView('sheet')}
+            onFlash={triggerFlash}
+            t={t.t}
+          />
+        </Suspense>
       ) : (
         <>
           <div className="flex-1 flex flex-col lg:flex-row min-h-0">

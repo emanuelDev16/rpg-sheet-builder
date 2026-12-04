@@ -20,11 +20,12 @@ interface TopBarProps {
   language: AppLanguage;
   theme?: ThemeMode;
   isAudioMuted: boolean;
-  activeView?: 'home' | 'sheet';
+  activeView?: 'home' | 'sheet' | 'online';
   t: AppTranslations['topBar'];
   printStyle?: PaperPrintStyle;
   onChangePrintStyle?: (style: PaperPrintStyle) => void;
   onGoHome?: () => void;
+  onGoOnline?: () => void;
   onChangeSystemCode: (nextCode: string) => void;
   onSwitchSystem: (systemId: SystemId) => void;
   onChangeLanguage: (lang: AppLanguage) => void;
@@ -49,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   printStyle = 'gothic-crimson',
   onChangePrintStyle,
   onGoHome,
+  onGoOnline,
   onChangeSystemCode,
   onSwitchSystem,
   onChangeLanguage,
@@ -113,6 +115,21 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             {t.home}
+          </button>
+        )}
+        {onGoOnline && (
+          <button
+            type="button"
+            data-testid="topbar-online-btn"
+            onClick={onGoOnline}
+            aria-current={activeView === 'online' ? 'page' : undefined}
+            className={`font-mono-tech mobile-touch-input min-h-[36px] px-2.5 py-1.5 text-[11px] font-bold tracking-wider uppercase rounded-[var(--radius-pill)] border-[length:var(--border-width)] border-[var(--border-color)] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeView === 'online'
+                ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            {t.online}
           </button>
         )}
         <span
