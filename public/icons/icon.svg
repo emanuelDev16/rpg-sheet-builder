@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="GridSheet">
+  <rect width="512" height="512" fill="#FFFDF9" />
+  <rect x="64" y="64" width="384" height="384" rx="12" fill="#FFFDF9" stroke="#0B0B0B" stroke-width="20" />
+  <rect x="92" y="92" width="328" height="88" rx="4" fill="#5B0F18" stroke="#0B0B0B" stroke-width="14" />
+  <rect x="116" y="124" width="156" height="24" rx="2" fill="#FFFDF9" />
+  <rect x="92" y="204" width="152" height="216" rx="4" fill="#F8F1E7" stroke="#0B0B0B" stroke-width="14" />
+  <rect x="116" y="236" width="104" height="16" fill="#0B0B0B" />
+  <rect x="116" y="276" width="84" height="16" fill="#0B0B0B" />
+  <rect x="116" y="316" width="104" height="16" fill="#0B0B0B" />
+  <rect x="116" y="356" width="68" height="16" fill="#5B0F18" />
+  <rect x="268" y="204" width="152" height="96" rx="4" fill="#EFE3D2" stroke="#0B0B0B" stroke-width="14" />
+  <circle cx="312" cy="252" r="14" fill="#5B0F18" />
+  <circle cx="356" cy="252" r="14" fill="#0B0B0B" />
+  <rect x="268" y="324" width="152" height="96" rx="4" fill="#0B0B0B" />
+  <rect x="296" y="362" width="96" height="20" rx="2" fill="#FFFDF9" />
+</svg>
