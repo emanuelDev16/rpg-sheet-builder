@@ -57,6 +57,7 @@ import {
   WorkspaceState,
 } from './core/sheetModel';
 import { applyConfirmedRevision, resolveKeepImportSheetId, useRoomSync } from './hooks/useRoomSync';
+import { useCampaignSync } from './hooks/useCampaignSync';
 import { getV5BloodSurgeBonus } from './core/formula';
 import { normalizeDnd5eState } from './core/dnd5eRules';
 import { normalizeCyberpunkState } from './core/cyberpunkRules';
@@ -528,6 +529,21 @@ function HydratedAppWorkspace({
     [bloodPotency],
   );
 
+  const campaignSync = useCampaignSync({
+    activeCampaignId,
+    activeSheet: sheet,
+    onApplyRemoteSheet: (record) => {
+      const normalized = withSafeXpState({ ...record.payload, id: record.sheetId });
+      const sysId = detectSystemId(normalized);
+      setWorkspace((prevWs) => ({
+        ...prevWs,
+        sheetsBySystem: { ...prevWs.sheetsBySystem, [sysId]: normalized },
+      }));
+      return normalized;
+    },
+    onFlash: triggerFlash,
+  });
+
   const {
     isAudioMuted,
     mobileRollToast,
@@ -570,6 +586,7 @@ function HydratedAppWorkspace({
     triggerFlash,
     clearFlash: () => setFlashMessage(null),
     onOpenMobileSidebar: () => setMobileSidebarOpen(true),
+    onRollPublished: campaignSync.publishRoll,
   });
 
   const isOfficialWod =
@@ -1586,6 +1603,7 @@ function HydratedAppWorkspace({
                 activeSystemId: sysId,
                 sheetsBySystem: { ...prevWs.sheetsBySystem, [sysId]: normalized },
               }));
+              campaignSync.trackSheetRecord({ ...record, payload: normalized });
               setActiveTab('geral');
               setShowRelationshipMap(false);
               setMode('jogo');
@@ -1602,6 +1620,39 @@ function HydratedAppWorkspace({
           <div className="flex-1 flex flex-col lg:flex-row min-h-0">
             <main className="print-main cyber-grid-canvas flex-1 p-3 sm:p-6 overflow-y-auto min-h-0">
               <div className="max-w-[1140px] mx-auto">
+            {campaignSync.conflict && (
+              <div
+                role="alert"
+                data-testid="online-conflict-banner"
+                className="no-print print:hidden online-card mb-3 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="online-section-title">{t.t('online.conflictTitle')}</p>
+                  <p className="font-mono-tech text-xs text-[var(--text-primary)]">
+                    {t.t('online.conflictBody', {
+                      local: campaignSync.conflict.localRevision,
+                      remote: campaignSync.conflict.remoteRevision,
+                    })}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="online-btn online-btn--primary"
+                    onClick={() => void campaignSync.reloadLatest()}
+                  >
+                    {t.t('online.conflictReloadBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="online-btn online-btn--secondary"
+                    onClick={() => void campaignSync.keepLocal()}
+                  >
+                    {t.t('online.conflictKeepLocalBtn')}
+                  </button>
+                </div>
+              </div>
+            )}
             <TabNav
               activeTab={activeTab}
               systemId={activeSystemId}
@@ -1799,7 +1850,7 @@ function HydratedAppWorkspace({
           }
         >
           <RollLogSidebar
-            logs={sheet.rollLogs}
+            logs={campaignSync.isLive ? campaignSync.mergedLogs : sheet.rollLogs}
             sheet={sheet}
             systemId={activeSystemId}
             rulePreset={rulePreset}
@@ -1826,7 +1877,15 @@ function HydratedAppWorkspace({
             onQuickRoll={(expr) =>
               appendRollLog(t.t('app.quickRollLabel', { expr: expr.toUpperCase() }), expr)
             }
-            onClearLogs={handleClearRollLogs}
+            onClearLogs={() => {
+              handleClearRollLogs();
+              campaignSync.clearLiveRolls();
+            }}
+            isOnlineCampaignActive={campaignSync.isLive}
+            onlineCampaignRole={campaignSync.campaignRole}
+            gmSecretRoll={campaignSync.gmSecretRoll}
+            onToggleGmSecretRoll={campaignSync.toggleGmSecretRoll}
+            rollMetaById={campaignSync.isLive ? campaignSync.rollMetaById : undefined}
           />
         </Suspense>
       </div>
