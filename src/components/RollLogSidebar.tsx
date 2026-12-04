@@ -38,6 +38,11 @@ interface RollLogSidebarProps {
   requestedTabSeq?: number;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+  isOnlineCampaignActive?: boolean;
+  onlineCampaignRole?: 'gm' | 'player' | null;
+  gmSecretRoll?: boolean;
+  onToggleGmSecretRoll?: () => void;
+  rollMetaById?: Record<string, { actorName: string; isGmSecret: boolean; isRemote?: boolean }>;
 }
 
 export interface RollDiceChipsProps {
@@ -291,6 +296,11 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
   requestedTabSeq = 0,
   isMobileOpen = false,
   onCloseMobile,
+  isOnlineCampaignActive = false,
+  onlineCampaignRole = null,
+  gmSecretRoll = false,
+  onToggleGmSecretRoll,
+  rollMetaById,
 }) => {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>(requestedTab ?? 'logs');
   const quickDice = useMemo(() => getQuickDicePresets(systemId), [systemId]);
@@ -416,6 +426,36 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
             />
           )}
 
+          {isOnlineCampaignActive && (
+            <div className="bg-[var(--bg-strip)] border-b-[1.5px] border-[var(--border-subtle)] px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+              <span
+                role="status"
+                aria-live="polite"
+                aria-label={t.t('online.liveFeedAria')}
+                data-testid="online-live-indicator"
+                className="online-pill"
+              >
+                {t.t('online.liveFeedBadge')}
+              </span>
+              {onlineCampaignRole === 'gm' && onToggleGmSecretRoll && (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(gmSecretRoll)}
+                  data-testid="gm-secret-roll-toggle"
+                  onClick={onToggleGmSecretRoll}
+                  className={`font-mono-tech min-h-[36px] px-2 py-1 text-[10px] font-bold uppercase tracking-wider rounded-[var(--radius-pill)] border border-[var(--border-color)] cursor-pointer transition-colors ${
+                    gmSecretRoll
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                      : 'bg-[var(--bg-card)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                >
+                  {t.t('online.gmSecretToggle')}
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Rolagem rápida manual */}
           <form
             onSubmit={handleSubmit}
@@ -500,6 +540,7 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                 const isBpRouseReroll = Boolean(
                   entry.isRouseCheck && (entry.rerolledIndices?.length ?? 0) > 0,
                 );
+                const rollMeta = isOnlineCampaignActive ? rollMetaById?.[entry.id] : undefined;
                 const canArmThisRollReroll =
                   Boolean(onArmWillpowerReroll) &&
                   isV5Pool &&
@@ -507,7 +548,8 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                   !entry.isRemorseCheck &&
                   normalDiceCount > 0 &&
                   !entry.isWillpowerReroll &&
-                  !isRerollArmed;
+                  !isRerollArmed &&
+                  !rollMeta?.isRemote;
                 const cpExplosion = getCyberpunkExplosion(entry);
 
                 return (
@@ -518,6 +560,21 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
                       idx === 0 ? 'bg-[var(--bg-card)] shadow-[var(--shadow-btn)]' : 'bg-[var(--bg-card-alt)]'
                     }`}
                   >
+                    {rollMeta && (
+                      <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                        <span data-testid="roll-actor-badge" className="online-pill">
+                          {rollMeta.actorName}
+                        </span>
+                        {rollMeta.isGmSecret && (
+                          <span
+                            data-testid="roll-gm-secret-badge"
+                            className="font-mono-tech text-[9px] font-bold px-1.5 py-0.5 bg-[var(--accent-danger-soft)] text-[var(--accent-danger)] border border-[var(--accent-danger)] rounded-[var(--radius-pill)] uppercase"
+                          >
+                            {t.t('online.gmSecretBadge')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="font-mono-tech text-[10px] font-bold uppercase text-[var(--ink-secondary)] truncate">
                         {localizeFieldRollLabel({ label: entry.label }, language)}

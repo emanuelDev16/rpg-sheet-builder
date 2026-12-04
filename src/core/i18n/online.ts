@@ -55,6 +55,14 @@ export const ONLINE_PT_BR = {
   'online.sheetOpenedFlash': 'Ficha online aberta: {{name}}',
   'online.sheetLinkedFlash': 'Ficha vinculada à campanha!',
   'online.sheetUnlinkedFlash': 'Ficha desvinculada da campanha.',
+  'online.liveFeedBadge': 'AO VIVO',
+  'online.liveFeedAria': 'Feed de rolagens da campanha ao vivo',
+  'online.gmSecretToggle': 'Rolagem Secreta (GM)',
+  'online.gmSecretBadge': 'SECRETA (GM)',
+  'online.conflictTitle': 'Conflito de revisão na ficha online',
+  'online.conflictBody': 'Revisão local {{local}} vs. remota {{remote}}. Escolha qual versão manter.',
+  'online.conflictReloadBtn': 'RECARREGAR MAIS RECENTE',
+  'online.conflictKeepLocalBtn': 'MANTER LOCAL',
 } as const;
 
 export const ONLINE_EN = {
@@ -113,6 +121,14 @@ export const ONLINE_EN = {
   'online.sheetOpenedFlash': 'Opened online sheet: {{name}}',
   'online.sheetLinkedFlash': 'Sheet linked to campaign!',
   'online.sheetUnlinkedFlash': 'Sheet unlinked from campaign.',
+  'online.liveFeedBadge': 'LIVE',
+  'online.liveFeedAria': 'Live campaign roll feed',
+  'online.gmSecretToggle': 'GM Secret Roll',
+  'online.gmSecretBadge': 'GM SECRET',
+  'online.conflictTitle': 'Online sheet revision conflict',
+  'online.conflictBody': 'Local revision {{local}} vs. remote {{remote}}. Choose which version to keep.',
+  'online.conflictReloadBtn': 'RELOAD LATEST',
+  'online.conflictKeepLocalBtn': 'KEEP LOCAL',
 } as const;
 
 export const ONLINE_ES = {
@@ -171,4 +187,12 @@ export const ONLINE_ES = {
   'online.sheetOpenedFlash': 'Ficha online abierta: {{name}}',
   'online.sheetLinkedFlash': '¡Ficha vinculada a la campaña!',
   'online.sheetUnlinkedFlash': 'Ficha desvinculada de la campaña.',
+  'online.liveFeedBadge': 'EN VIVO',
+  'online.liveFeedAria': 'Feed de tiradas de campaña en vivo',
+  'online.gmSecretToggle': 'Tirada Secreta (DJ)',
+  'online.gmSecretBadge': 'SECRETA (DJ)',
+  'online.conflictTitle': 'Conflicto de revisión en la ficha online',
+  'online.conflictBody': 'Revisión local {{local}} vs. remota {{remote}}. Elige qué versión conservar.',
+  'online.conflictReloadBtn': 'RECARGAR ÚLTIMA',
+  'online.conflictKeepLocalBtn': 'CONSERVAR LOCAL',
 } as const;

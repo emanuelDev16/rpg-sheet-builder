@@ -70,6 +70,7 @@ export interface UseRollHandlersParams {
   triggerFlash: (msg: string) => void;
   clearFlash: () => void;
   onOpenMobileSidebar: () => void;
+  onRollPublished?: (entry: RollLogEntry) => void;
   rng?: () => number;
 }
 
@@ -161,6 +162,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
     triggerFlash,
     clearFlash,
     onOpenMobileSidebar,
+    onRollPublished,
     rng = Math.random,
     latestEligibleV5Roll,
     showMobileToastWithTimeout,
@@ -235,6 +237,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [entry, ...clearedSurgeSheet.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(entry);
   };
 
   const handleFieldRoll = (
@@ -356,6 +359,8 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [...appendedEntries, ...nextSheet.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(poolEntry);
+    if (rouseEntry) onRollPublished?.(rouseEntry);
   };
 
   const handleRouseCheck = (options?: {
@@ -432,6 +437,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [entry, ...nextWithHunger.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(entry);
   };
 
   const handleMendSuperficialWithRouse = (fieldId?: string) => {
@@ -491,6 +497,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [entry, ...nextSheet.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(entry);
   };
 
   const handleSpendPowerBlood = (cost: number, powerName: string) => {
@@ -540,6 +547,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [entry, ...nextWithBlood.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(entry);
   };
 
   const handleArmWillpowerReroll = (logId: string) => {
@@ -629,6 +637,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
       ...prev,
       rollLogs: prev.rollLogs.map((l) => (l.id === logId ? updatedEntry : l)),
     }));
+    onRollPublished?.(updatedEntry);
     resetWillpowerReroll();
     triggerFlash(`${t.t('sidebar.roll.wpRerollChip')}: ${rerolled.total}`);
   };
@@ -712,6 +721,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
         rollLogs: [entry, ...updatedHum.rollLogs].slice(0, 30),
       };
     });
+    onRollPublished?.(entry);
   };
 
   const handleTriggerFrenzyRoll = (options: {
@@ -742,6 +752,7 @@ export function createRollHandlers(params: CreateRollHandlersParams) {
       ...prev,
       rollLogs: [entry, ...prev.rollLogs].slice(0, 30),
     }));
+    onRollPublished?.(entry);
   };
 
   const handleClearRollLogs = () => {
