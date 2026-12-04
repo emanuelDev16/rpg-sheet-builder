@@ -75,7 +75,9 @@ test.describe('Multi-system flows and WoD Relationship Map', () => {
     await listBtn.click();
     await expect(listBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(graphBtn).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByTestId('wod-relmap-view').getByText('E2E Rel Node')).toBeVisible();
+    const relMapView = page.getByTestId('wod-relmap-view');
+    await expect(relMapView.getByText('E2E RELMAP KINDRED')).toBeVisible();
+    await expect(relMapView.getByText('E2E Rel Node')).toBeVisible();
 
     await waitForRelNodeInIdb(page, 'E2E Rel Node');
 
@@ -83,7 +85,8 @@ test.describe('Multi-system flows and WoD Relationship Map', () => {
     await page.getByRole('button', { name: 'Open E2E RelMap Kindred' }).click();
     await page.getByTestId('tabnav-relmap-btn').click();
     await page.getByTestId('relmap-mode-list').click();
-    await expect(page.getByTestId('wod-relmap-view').getByText('E2E Rel Node')).toBeVisible();
+    await expect(relMapView.getByText('E2E RELMAP KINDRED')).toBeVisible();
+    await expect(relMapView.getByText('E2E Rel Node')).toBeVisible();
   });
 
   for (const sys of [

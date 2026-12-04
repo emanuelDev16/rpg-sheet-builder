@@ -89,6 +89,12 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
     expect(parsed.characterName).toBe('E2E ROUNDTRIP KINDRED');
 
     await page.getByRole('button', { name: 'Close modal' }).click();
+
+    await page.getByRole('button', { name: 'EDIT MODE' }).click();
+    await page.getByLabel('Character title').fill('E2E MUTATED BEFORE IMPORT');
+    await page.getByRole('button', { name: 'PLAY MODE' }).click();
+    await expect(page.getByText('E2E MUTATED BEFORE IMPORT', { exact: true })).toBeVisible();
+
     await page.getByRole('button', { name: 'OPEN' }).click();
 
     await page.locator('input[type="file"][accept*="json"]').setInputFiles(jsonPath);
@@ -97,6 +103,7 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
     await page.getByRole('button', { name: 'Close modal' }).click();
 
     await expect(page.getByText('E2E ROUNDTRIP KINDRED', { exact: true })).toBeVisible();
+    await expect(page.getByText('E2E MUTATED BEFORE IMPORT', { exact: true })).toHaveCount(0);
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });

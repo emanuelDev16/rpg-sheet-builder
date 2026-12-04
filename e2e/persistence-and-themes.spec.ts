@@ -83,6 +83,16 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
       await expect
         .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
         .toBe(mode);
+      if (mode === 'light') {
+        await expect
+          .poll(() =>
+            page
+              .locator('.bento-card')
+              .first()
+              .evaluate((el) => getComputedStyle(el).boxShadow),
+          )
+          .not.toBe('none');
+      }
     }
 
     await expect
@@ -113,7 +123,11 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
     });
 
     await page.clock.install();
+    const firstSyncResponse = page.waitForResponse((res) =>
+      res.url().includes('/api/workspace-sync'),
+    );
     await page.goto('./');
+    await firstSyncResponse;
     await expect(page.getByTestId('home-create-wod-v5')).toBeVisible();
 
     await page.getByTestId('home-create-wod-v5').click();
@@ -122,7 +136,9 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
 
     await page.clock.runFor('05:00');
 
+    expect(syncRequests.length).toBeGreaterThanOrEqual(1);
     expect(syncRequests.length).toBeLessThanOrEqual(3);
+    expect(syncStatuses.length).toBeGreaterThanOrEqual(1);
     for (const status of syncStatuses) {
       expect([404, 405]).toContain(status);
     }
