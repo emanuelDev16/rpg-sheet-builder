@@ -16,6 +16,7 @@ import {
 } from './pureHtmlExporter';
 import {
   type CharacterSheetState,
+  createWorldOfDarknessSheet,
   createWorldOfDarknessV5Sheet,
   evaluateSheet,
   findDangerousKeyPath,
@@ -260,6 +261,89 @@ describe('Workstream 2 — Web Security Hardening Suite', () => {
       expect(html).not.toMatch(/<input\b/i);
       expect(html).toContain('color-scheme: light');
       expect(html).toContain('print-color-adjust: exact');
+    });
+
+    it('escapes XSS payloads in relationshipMap node label/role/notes and edge label across SVG and legend while keeping strict CSP', () => {
+      const imgXss = '<img src=x onerror=alert(1)>';
+      const svgBreakXss = '</svg><script>alert(1)</script>';
+      const attrXss = '"><svg onload=alert(1)>';
+      const base = createWorldOfDarknessV5Sheet();
+
+      const tainted: CharacterSheetState = {
+        ...base,
+        relationshipMap: {
+          nodes: [
+            {
+              id: `n_${attrXss}`,
+              label: imgXss,
+              kind: 'pc',
+              role: svgBreakXss,
+              notes: `${imgXss} ${svgBreakXss} ${attrXss}`,
+              x: Number.NaN,
+              y: 350,
+            },
+            {
+              id: 'n_target',
+              label: attrXss,
+              kind: 'rival',
+              role: imgXss,
+              notes: svgBreakXss,
+              x: 800,
+              y: 200,
+            },
+          ],
+          edges: [
+            {
+              id: `e_${svgBreakXss}`,
+              sourceId: `n_${attrXss}`,
+              targetId: 'n_target',
+              label: `${svgBreakXss} ${attrXss}`,
+              tone: 'hostile',
+              directional: true,
+            },
+          ],
+        },
+      };
+
+      const html = generateSingleFilePureHtml(tainted, 'en');
+      const cspMatch = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/i);
+      expect(cspMatch).not.toBeNull();
+      expect(cspMatch![1]).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; font-src https: data:;",
+      );
+
+      // Raw payloads must never appear unescaped anywhere in HTML
+      expect(html).not.toContain(imgXss);
+      expect(html).not.toContain(svgBreakXss);
+      expect(html).not.toContain(attrXss);
+      expect(html).not.toContain('<script>alert(');
+      expect(html).not.toContain('onload=alert(1)>');
+
+      // Escaped forms must appear in rendered Page 3 SVG + legend
+      expect(html).toContain('data-testid="pure-html-relationship-map"');
+      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(html).toContain('&lt;/svg&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(html).toContain('&quot;&gt;&lt;svg onload=alert(1)&gt;');
+
+      // Embedded JSON remains intact & parseable
+      const embeddedScriptMatch = html.match(
+        /<script type="application\/json" id="gridsheet-data">([\s\S]*?)<\/script>/,
+      );
+      expect(embeddedScriptMatch).not.toBeNull();
+      expect(() => JSON.parse(embeddedScriptMatch![1])).not.toThrow();
+
+      // Same neutralization holds on WoD V20 relationshipMap export
+      const v20Html = generateSingleFilePureHtml(
+        { ...createWorldOfDarknessSheet(), relationshipMap: tainted.relationshipMap },
+        'en',
+      );
+      expect(v20Html).toContain('data-testid="pure-html-relationship-map"');
+      expect(v20Html).not.toContain(imgXss);
+      expect(v20Html).not.toContain(svgBreakXss);
+      expect(v20Html).not.toContain(attrXss);
+      expect(v20Html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(v20Html).toContain('&lt;/svg&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
+      expect(v20Html).toContain('&quot;&gt;&lt;svg onload=alert(1)&gt;');
     });
   });
 

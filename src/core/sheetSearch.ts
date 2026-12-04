@@ -1,6 +1,9 @@
 import type {
   HavenEntry,
   MeritFlawEntry,
+  RelationshipEdge,
+  RelationshipMapData,
+  RelationshipNode,
   RulePreset,
   SheetCard,
   SheetField,
@@ -20,6 +23,7 @@ export interface SheetStructuredSearchContext {
   touchstones?: readonly TouchstoneEntry[];
   meritsFlaws?: readonly MeritFlawEntry[];
   havens?: readonly HavenEntry[];
+  relationshipMap?: RelationshipMapData;
 }
 
 export interface FilteredCardResult {
@@ -86,7 +90,7 @@ function anyCandidateMatches(
 ): boolean {
   if (!normalizedQuery) return true;
   for (const candidate of candidates) {
-    if (candidate && normalizeSearchText(candidate).includes(normalizedQuery)) {
+    if (typeof candidate === 'string' && candidate.length > 0 && normalizeSearchText(candidate).includes(normalizedQuery)) {
       return true;
     }
   }
@@ -156,6 +160,22 @@ export function havenMatchesQuery(
   );
 }
 
+export function relationshipNodeMatchesQuery(
+  node: RelationshipNode,
+  normalizedQuery: string,
+): boolean {
+  if (!node || typeof node !== 'object') return false;
+  return anyCandidateMatches([node.label, node.role, node.notes], normalizedQuery);
+}
+
+export function relationshipEdgeMatchesQuery(
+  edge: RelationshipEdge,
+  normalizedQuery: string,
+): boolean {
+  if (!edge || typeof edge !== 'object') return false;
+  return anyCandidateMatches([edge.label], normalizedQuery);
+}
+
 export function countStructuredWodMatches(
   context: SheetStructuredSearchContext,
   normalizedQuery: string,
@@ -181,6 +201,18 @@ export function countStructuredWodMatches(
       if (havenMatchesQuery(hv, normalizedQuery, edition)) matches += 1;
     }
   }
+  if (context.relationshipMap) {
+    if (Array.isArray(context.relationshipMap.nodes)) {
+      for (const node of context.relationshipMap.nodes) {
+        if (relationshipNodeMatchesQuery(node, normalizedQuery)) matches += 1;
+      }
+    }
+    if (Array.isArray(context.relationshipMap.edges)) {
+      for (const edge of context.relationshipMap.edges) {
+        if (relationshipEdgeMatchesQuery(edge, normalizedQuery)) matches += 1;
+      }
+    }
+  }
   return matches;
 }
 
@@ -197,6 +229,11 @@ const DOSSIER_SHARED_KEYWORDS = [
   'defectos',
   'cualidad',
   'cualidades',
+  'mapa de relacoes',
+  'relationship map',
+  'mapa de relaciones',
+  'vinculo',
+  'vinculos',
 ];
 const DOSSIER_V5_KEYWORDS = [
   'conviccao',
@@ -253,7 +290,9 @@ export function filterCardsByQuery(
             ? structuredContext.touchstones?.length ?? 0
             : 0) +
           (structuredContext.meritsFlaws?.length ?? 0) +
-          (structuredContext.havens?.length ?? 0)
+          (structuredContext.havens?.length ?? 0) +
+          (Array.isArray(structuredContext.relationshipMap?.nodes) ? structuredContext.relationshipMap.nodes.length : 0) +
+          (Array.isArray(structuredContext.relationshipMap?.edges) ? structuredContext.relationshipMap.edges.length : 0)
         : 0;
       results.push({
         card,

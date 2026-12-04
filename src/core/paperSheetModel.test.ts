@@ -439,3 +439,79 @@ test('buildPaperSheetModel enforces V5 27 skills, 6 discipline slots, real chara
   assert.equal(dndPt.wodV5, undefined);
   assert.equal(dndPt.wodV20, undefined);
 });
+
+test('buildPaperSheetModel extracts relationshipMap on WoD V5/V20, prunes orphan edges, and omits when empty or non-WoD', () => {
+  const sampleMap = {
+    nodes: [
+      { id: 'n_pc', label: 'Elena Moretti', kind: 'pc' as const, role: 'Progenie', notes: 'PC central', x: 500, y: 350 },
+      { id: 'n_sire', label: 'Darius Thorne', kind: 'sire' as const, role: 'Senhor Ventrue', notes: 'Exige tributo mensal', x: 1400, y: -50 },
+    ],
+    edges: [
+      { id: 'e_1', sourceId: 'n_sire', targetId: 'n_pc', label: 'Dívida de Sangue', tone: 'strain' as const, directional: true },
+      { id: 'e_orphan', sourceId: 'n_pc', targetId: 'missing_node', label: 'Órfão', tone: 'hostile' as const },
+    ],
+  };
+
+  // V5 empty & undefined preserve 2-page layout
+  const v5Empty = buildPaperSheetModel({ ...createWorldOfDarknessV5Sheet(), relationshipMap: { nodes: [], edges: [] } }, 'pt-BR');
+  assert.equal(v5Empty.pageCount, 2);
+  assert.equal(v5Empty.wodV5?.relationshipMap, undefined);
+
+  const v5Undef = buildPaperSheetModel(createWorldOfDarknessV5Sheet(), 'en');
+  assert.equal(v5Undef.pageCount, 2);
+  assert.equal(v5Undef.wodV5?.relationshipMap, undefined);
+
+  // V5 populated -> 3 pages, clamped coords, orphan edge pruned
+  const v5Pop = buildPaperSheetModel({ ...createWorldOfDarknessV5Sheet(), relationshipMap: sampleMap }, 'pt-BR');
+  assert.equal(v5Pop.pageCount, 3);
+  assert.equal(v5Pop.wodV5?.relationshipMap?.nodes.length, 2);
+  assert.equal(v5Pop.wodV5?.relationshipMap?.edges.length, 1);
+  assert.equal(v5Pop.wodV5?.relationshipMap?.nodes[1].x, 1000);
+  assert.equal(v5Pop.wodV5?.relationshipMap?.nodes[1].y, 0);
+  assert.equal(v5Pop.wodV5?.relationshipMap?.nodes[1].role, 'Senhor Ventrue');
+  assert.equal(v5Pop.wodV5?.relationshipMap?.nodes[1].notes, 'Exige tributo mensal');
+
+  // V20 empty vs populated
+  const v20Empty = buildPaperSheetModel({ ...createWorldOfDarknessSheet(), relationshipMap: { nodes: [], edges: [] } }, 'en');
+  assert.equal(v20Empty.pageCount, 2);
+  assert.equal(v20Empty.wodV20?.relationshipMap, undefined);
+
+  const v20Pop = buildPaperSheetModel({ ...createWorldOfDarknessSheet(), relationshipMap: sampleMap }, 'en');
+  assert.equal(v20Pop.pageCount, 3);
+  assert.equal(v20Pop.wodV20?.relationshipMap?.nodes.length, 2);
+  assert.equal(v20Pop.wodV20?.relationshipMap?.edges[0].label, 'Dívida de Sangue');
+
+  // Non-WoD presets ignore relationshipMap
+  const dnd = buildPaperSheetModel({ ...createDnd5ePreset(), relationshipMap: sampleMap }, 'en');
+  assert.equal(dnd.wodV5, undefined);
+  assert.equal(dnd.wodV20, undefined);
+  assert.equal(dnd.pageCount, 3);
+
+  const cyber = buildPaperSheetModel({ ...createCyberpunkPreset(), relationshipMap: sampleMap }, 'en');
+  assert.equal(cyber.pageCount, 2);
+
+  const generic = buildPaperSheetModel({ ...createGenericD20Preset(), relationshipMap: sampleMap }, 'en');
+  assert.equal(generic.wodV5, undefined);
+  assert.equal(generic.wodV20, undefined);
+
+  // Null/malformed edges do not crash, and >40 nodes / >80 edges are capped cleanly
+  const oversizedNodes = Array.from({ length: 45 }, (_, idx) => ({
+    id: `n_${idx}`,
+    label: `NPC ${idx}`,
+    kind: 'ally' as const,
+    x: 500,
+    y: 350,
+  }));
+  const cappedModel = buildPaperSheetModel(
+    {
+      ...createWorldOfDarknessV5Sheet(),
+      relationshipMap: {
+        nodes: oversizedNodes,
+        edges: [null as unknown as typeof sampleMap.edges[number], ...sampleMap.edges],
+      },
+    },
+    'en',
+  );
+  assert.equal(cappedModel.wodV5?.relationshipMap?.nodes.length, 40);
+  assert.equal(cappedModel.wodV5?.relationshipMap?.edges.length, 0);
+});

@@ -30,6 +30,7 @@ import {
 } from './presetI18n.ts';
 import {
   type CharacterSheetState,
+  clampNodeCoords,
   detectSystemId,
   evaluateSheet,
   getSheetBloodPool,
@@ -38,6 +39,11 @@ import {
   getV20HealthBreakdown,
   getV5HealthBreakdown,
   getV5WillpowerState,
+  pruneOrphanEdges,
+  RELATIONSHIP_MAX_EDGES,
+  RELATIONSHIP_MAX_NODES,
+  type RelationshipEdgeTone,
+  type RelationshipNodeKind,
   resolveRollPreview,
   resolveRulePreset,
   type SheetCard,
@@ -178,6 +184,40 @@ export interface PaperWodHavenItem {
   notes?: string;
 }
 
+export interface PaperWodRelationshipNodeItem {
+  id: string;
+  label: string;
+  kind: RelationshipNodeKind;
+  kindLabel: string;
+  role?: string;
+  notes?: string;
+  x: number;
+  y: number;
+}
+
+export interface PaperWodRelationshipEdgeItem {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  sourceLabel: string;
+  targetLabel: string;
+  label: string;
+  tone: RelationshipEdgeTone;
+  toneLabel: string;
+  directional: boolean;
+}
+
+export interface PaperWodRelationshipMap {
+  testId: string;
+  heading: string;
+  subtitle: string;
+  nodesHeading: string;
+  edgesHeading: string;
+  legendItems: Array<{ tone: RelationshipEdgeTone; label: string }>;
+  nodes: PaperWodRelationshipNodeItem[];
+  edges: PaperWodRelationshipEdgeItem[];
+}
+
 export interface PaperWodV5Model {
   page1: {
     header3x3: PaperIdentityCell[];
@@ -232,6 +272,7 @@ export interface PaperWodV5Model {
     notes: Array<{ id: string; label: string; value: string }>;
     extraCards: PaperExtraCard[];
   };
+  relationshipMap?: PaperWodRelationshipMap;
 }
 
 export interface PaperV20HealthRow {
@@ -289,6 +330,7 @@ export interface PaperWodV20Model {
     notes: Array<{ id: string; label: string; value: string }>;
     extraCards: PaperExtraCard[];
   };
+  relationshipMap?: PaperWodRelationshipMap;
 }
 
 export interface PaperDndAbilityItem {
@@ -1158,6 +1200,99 @@ function buildWodStructuredDossier(
   };
 }
 
+const VALID_REL_NODE_KINDS = new Set<RelationshipNodeKind>([
+  'pc',
+  'sire',
+  'touchstone',
+  'coterie',
+  'ally',
+  'contact',
+  'mawla',
+  'rival',
+  'other',
+]);
+const REL_EDGE_TONES: readonly RelationshipEdgeTone[] = ['bond', 'neutral', 'strain', 'hostile'];
+const VALID_REL_EDGE_TONES = new Set<RelationshipEdgeTone>(REL_EDGE_TONES);
+
+function buildPaperRelationshipMap(
+  sheet: CharacterSheetState,
+  lang: AppLanguage,
+): PaperWodRelationshipMap | undefined {
+  const raw = sheet.relationshipMap;
+  if (!raw || !Array.isArray(raw.nodes) || raw.nodes.length === 0) return undefined;
+
+  const t = getTranslations(lang).t;
+  const validRawNodes = raw.nodes
+    .filter(
+      (n) => n && typeof n === 'object' && typeof n.id === 'string' && n.id.trim().length > 0 && typeof n.label === 'string',
+    )
+    .slice(0, RELATIONSHIP_MAX_NODES);
+  if (validRawNodes.length === 0) return undefined;
+
+  const validRawEdges = (Array.isArray(raw.edges) ? raw.edges : []).filter(
+    (e) =>
+      e &&
+      typeof e === 'object' &&
+      typeof e.id === 'string' &&
+      e.id.trim().length > 0 &&
+      typeof e.sourceId === 'string' &&
+      typeof e.targetId === 'string' &&
+      typeof e.label === 'string',
+  );
+  const pruned = pruneOrphanEdges({
+    nodes: validRawNodes,
+    edges: validRawEdges,
+  });
+
+  const nodes: PaperWodRelationshipNodeItem[] = pruned.nodes.map((n) => {
+    const safeKind: RelationshipNodeKind =
+      typeof n.kind === 'string' && VALID_REL_NODE_KINDS.has(n.kind) ? n.kind : 'other';
+    const coords = clampNodeCoords(n.x, n.y);
+    const role = typeof n.role === 'string' && n.role.trim() ? n.role.trim() : undefined;
+    const notes = typeof n.notes === 'string' && n.notes.trim() ? n.notes.trim() : undefined;
+    return {
+      id: n.id,
+      label: n.label,
+      kind: safeKind,
+      kindLabel: t(`wod.relMap.kind.${safeKind}`),
+      ...(role ? { role } : {}),
+      ...(notes ? { notes } : {}),
+      x: coords.x,
+      y: coords.y,
+    };
+  });
+
+  const labelById = new Map(nodes.map((n) => [n.id, n.label]));
+  const edges: PaperWodRelationshipEdgeItem[] = pruned.edges
+    .slice(0, RELATIONSHIP_MAX_EDGES)
+    .map((e) => {
+      const safeTone: RelationshipEdgeTone =
+        typeof e.tone === 'string' && VALID_REL_EDGE_TONES.has(e.tone) ? e.tone : 'neutral';
+      return {
+        id: e.id,
+        sourceId: e.sourceId,
+        targetId: e.targetId,
+        sourceLabel: labelById.get(e.sourceId) ?? e.sourceId,
+        targetLabel: labelById.get(e.targetId) ?? e.targetId,
+        label: e.label,
+        tone: safeTone,
+        toneLabel: t(`wod.relMap.tone.${safeTone}`),
+        directional: Boolean(e.directional),
+      };
+    });
+
+  return {
+    testId: 'pure-html-relationship-map',
+    heading: t('wod.relMap.title'),
+    subtitle: t('wod.relMap.subtitle', { nodes: nodes.length, edges: edges.length }),
+    nodesHeading: t('wod.relMap.nodesHeading', { count: nodes.length }),
+    edgesHeading: t('wod.relMap.edgesHeading', { count: edges.length }),
+    legendItems: REL_EDGE_TONES.map((tone) => ({ tone, label: t(`wod.relMap.tone.${tone}`) })),
+    nodes,
+    edges,
+  };
+}
+
 function buildWodAttributes3x3(
   sheet: CharacterSheetState,
   isV5: boolean,
@@ -1525,6 +1660,7 @@ function buildWodV5Model(
   }
 
   const extraCards = collectExtraCards(sheet, evaluation, consumedCardIds, consumedFieldIds, lang, false);
+  const relationshipMap = buildPaperRelationshipMap(sheet, lang);
 
   return {
     page1: {
@@ -1611,6 +1747,7 @@ function buildWodV5Model(
       notes,
       extraCards,
     },
+    ...(relationshipMap ? { relationshipMap } : {}),
   };
 }
 
@@ -1811,6 +1948,7 @@ function buildWodV20Model(
   }
 
   const extraCards = collectExtraCards(sheet, evaluation, consumedCardIds, consumedFieldIds, lang, false);
+  const relationshipMap = buildPaperRelationshipMap(sheet, lang);
 
   return {
     page1: {
@@ -1874,6 +2012,7 @@ function buildWodV20Model(
       notes,
       extraCards,
     },
+    ...(relationshipMap ? { relationshipMap } : {}),
   };
 }
 
@@ -2475,7 +2614,7 @@ export function buildPaperSheetModel(
       sheetSubtitle: editorialHeader.subtitle,
       characterName,
       lang,
-      pageCount: 2,
+      pageCount: wodV5.relationshipMap ? 3 : 2,
       labels,
       rollLogs,
       wodV5,
@@ -2493,7 +2632,7 @@ export function buildPaperSheetModel(
       sheetSubtitle: editorialHeader.subtitle,
       characterName,
       lang,
-      pageCount: 2,
+      pageCount: wodV20.relationshipMap ? 3 : 2,
       labels,
       rollLogs,
       wodV20,

@@ -25,11 +25,12 @@ import {
   type PaperSheetModel,
   type PaperTrack,
   type PaperTrackBox,
+  type PaperWodRelationshipMap,
   type PaperWodV20Model,
   type PaperWodV5Model,
   type PaperXpSummary,
 } from './paperSheetModel.ts';
-import { type CharacterSheetState } from './sheetModel.ts';
+import { type CharacterSheetState, type RelationshipEdgeTone } from './sheetModel.ts';
 
 export function escapeHtml(text: string): string {
   return String(text ?? '')
@@ -221,6 +222,131 @@ function renderPageHeaderHtml(model: PaperSheetModel, pageNumber: number): strin
   </header>`;
 }
 
+const REL_EDGE_DASH: Record<RelationshipEdgeTone, string | undefined> = {
+  bond: undefined,
+  neutral: '10 6',
+  strain: '3 5',
+  hostile: undefined,
+};
+
+function shortSvgText(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function renderWodRelationshipMapPageHtml(
+  model: PaperSheetModel,
+  map: PaperWodRelationshipMap,
+  layoutClass: 'paper-layout--wod-v5' | 'paper-layout--wod-v20',
+): string {
+  const mapX = (x: number) => +(76 + (x / 1000) * 848).toFixed(1);
+  const mapY = (y: number) => +(28 + (y / 700) * 644).toFixed(1);
+  const nodePosById = new Map(map.nodes.map((n) => [n.id, { x: mapX(n.x), y: mapY(n.y) }]));
+
+  const edgesSvg = map.edges
+    .map((edge) => {
+      const src = nodePosById.get(edge.sourceId);
+      const dst = nodePosById.get(edge.targetId);
+      if (!src || !dst) return '';
+      const dx = dst.x - src.x;
+      const dy = dst.y - src.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const trim =
+        edge.directional && len > 1
+          ? Math.min(0.45, Math.min(76 / Math.max(Math.abs(dx), 1e-6), 28 / Math.max(Math.abs(dy), 1e-6)))
+          : 0;
+      const endX = +(dst.x - dx * trim).toFixed(1);
+      const endY = +(dst.y - dy * trim).toFixed(1);
+      const nx = +((-dy / len) * 3).toFixed(1);
+      const ny = +((dx / len) * 3).toFixed(1);
+      const mx = +((src.x + dst.x) / 2).toFixed(1);
+      const my = +((src.y + dst.y) / 2).toFixed(1);
+      const dash = REL_EDGE_DASH[edge.tone];
+      const dashAttr = dash ? ` stroke-dasharray="${dash}"` : '';
+      const markerAttr = edge.directional ? ' marker-end="url(#paper-relmap-arrow)"' : '';
+      const lineSvg =
+        edge.tone === 'hostile'
+          ? `<line x1="${+(src.x + nx).toFixed(1)}" y1="${+(src.y + ny).toFixed(1)}" x2="${+(endX + nx).toFixed(1)}" y2="${+(endY + ny).toFixed(1)}" class="paper-relmap-edge paper-relmap-edge--hostile" /><line x1="${+(src.x - nx).toFixed(1)}" y1="${+(src.y - ny).toFixed(1)}" x2="${+(endX - nx).toFixed(1)}" y2="${+(endY - ny).toFixed(1)}" class="paper-relmap-edge paper-relmap-edge--hostile" />${edge.directional ? `<line x1="${src.x}" y1="${src.y}" x2="${endX}" y2="${endY}" stroke="transparent"${markerAttr} />` : ''}`
+          : `<line x1="${src.x}" y1="${src.y}" x2="${endX}" y2="${endY}"${dashAttr}${markerAttr} class="paper-relmap-edge paper-relmap-edge--${escapeHtml(edge.tone)}" />`;
+      const trimmedLabel = edge.label.trim();
+      let pillSvg = '';
+      if (trimmedLabel) {
+        const labelShort = shortSvgText(trimmedLabel, 20);
+        const pillW = Math.max(54, +(labelShort.length * 6.8 + 14).toFixed(1));
+        pillSvg = `<rect x="${+(mx - pillW / 2).toFixed(1)}" y="${+(my - 10).toFixed(1)}" width="${pillW}" height="20" rx="3" class="paper-relmap-edge-pill" /><text x="${mx}" y="${+(my + 3.5).toFixed(1)}" text-anchor="middle" class="paper-relmap-edge-text">${escapeHtml(labelShort)}</text>`;
+      }
+      return `<g data-edge-id="${escapeHtml(edge.id)}">${lineSvg}${pillSvg}</g>`;
+    })
+    .join('');
+
+  const nodesSvg = map.nodes
+    .map((node) => {
+      const pos = nodePosById.get(node.id) ?? { x: mapX(node.x), y: mapY(node.y) };
+      const roleSvg = node.role
+        ? `<text x="0" y="9" text-anchor="middle" class="paper-relmap-node-role">${escapeHtml(shortSvgText(node.role, 24))}</text><text x="0" y="21" text-anchor="middle" class="paper-relmap-node-kind">${escapeHtml(shortSvgText(node.kindLabel, 22))}</text>`
+        : `<text x="0" y="13" text-anchor="middle" class="paper-relmap-node-kind">${escapeHtml(shortSvgText(node.kindLabel, 22))}</text>`;
+      return `<g class="paper-relmap-node${node.kind === 'pc' ? ' is-pc' : ''}" transform="translate(${pos.x}, ${pos.y})" data-node-id="${escapeHtml(node.id)}"><rect x="-74" y="-26" width="148" height="52" rx="4" class="paper-relmap-node-box" /><text x="0" y="-6" text-anchor="middle" class="paper-relmap-node-label">${escapeHtml(shortSvgText(node.label, 20))}</text>${roleSvg}</g>`;
+    })
+    .join('');
+
+  const toneLegendHtml = map.legendItems
+    .map((item) => {
+      const dash = REL_EDGE_DASH[item.tone];
+      const sample =
+        item.tone === 'hostile'
+          ? '<line x1="0" y1="3" x2="26" y2="3" class="paper-relmap-edge paper-relmap-edge--hostile" /><line x1="0" y1="7" x2="26" y2="7" class="paper-relmap-edge paper-relmap-edge--hostile" />'
+          : `<line x1="0" y1="5" x2="26" y2="5"${dash ? ` stroke-dasharray="${dash}"` : ''} class="paper-relmap-edge paper-relmap-edge--${escapeHtml(item.tone)}" />`;
+      return `<span class="paper-relmap-tone-item"><svg width="26" height="10" aria-hidden="true">${sample}</svg><span>${escapeHtml(item.label)}</span></span>`;
+    })
+    .join('');
+
+  const nodeCardsHtml = map.nodes
+    .map(
+      (node) => `<div class="paper-relmap-item">
+        <div class="paper-relmap-item-head"><strong>${escapeHtml(node.label)}</strong><span class="paper-badge">${escapeHtml(node.kindLabel)}</span></div>
+        ${node.role ? `<div class="paper-relmap-item-role">${escapeHtml(node.role)}</div>` : ''}
+        ${node.notes ? `<div class="paper-relmap-item-notes">${escapeHtml(node.notes)}</div>` : ''}
+      </div>`,
+    )
+    .join('');
+
+  const edgeCardsHtml = map.edges.length
+    ? `<div class="paper-col-head" style="margin-top:4px">${escapeHtml(map.edgesHeading)}</div>
+      <div class="paper-relmap-legend-grid" data-testid="pure-html-relmap-edges">
+        ${map.edges
+          .map(
+            (edge) => `<div class="paper-relmap-item">
+              <div class="paper-relmap-item-head"><strong>${escapeHtml(edge.sourceLabel)} ${edge.directional ? '→' : '↔'} ${escapeHtml(edge.targetLabel)}</strong><span class="paper-badge">${escapeHtml(edge.toneLabel)}</span></div>
+              ${edge.label ? `<div class="paper-relmap-item-notes">${escapeHtml(edge.label)}</div>` : ''}
+            </div>`,
+          )
+          .join('')}
+      </div>`
+    : '';
+
+  return `
+  <article class="paper-page ${layoutClass} paper-page--relmap" data-paper-page="3" data-testid="${escapeHtml(map.testId)}">
+    ${renderPageHeaderHtml(model, 3)}
+    ${WOD_ORNAMENT_SVG}
+    <div class="paper-sec-rule">${escapeHtml(map.heading)}</div>
+    <div class="paper-relmap-meta">${escapeHtml(map.subtitle)}</div>
+    <div class="paper-relmap-frame">
+      <svg class="paper-relmap-svg" viewBox="0 0 1000 700" role="img" aria-label="${escapeHtml(map.heading)}" data-testid="pure-html-relmap-svg">
+        <defs>
+          <marker id="paper-relmap-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" class="paper-relmap-arrow-head" />
+          </marker>
+        </defs>
+        ${edgesSvg}
+        ${nodesSvg}
+      </svg>
+      <div class="paper-relmap-tone-legend">${toneLegendHtml}</div>
+    </div>
+    <div class="paper-col-head">${escapeHtml(map.nodesHeading)}</div>
+    <div class="paper-relmap-legend-grid" data-testid="pure-html-relmap-legend">${nodeCardsHtml}</div>
+    ${edgeCardsHtml}
+  </article>`;
+}
+
 function renderWodV5PagesHtml(model: PaperSheetModel, data: PaperWodV5Model): string {
   const { page1, page2 } = data;
   const { labels } = model;
@@ -404,7 +530,7 @@ function renderWodV5PagesHtml(model: PaperSheetModel, data: PaperWodV5Model): st
         : ''
     }
     ${renderRollLogsHtml(model)}
-  </article>`;
+  </article>${data.relationshipMap ? renderWodRelationshipMapPageHtml(model, data.relationshipMap, 'paper-layout--wod-v5') : ''}`;
 }
 
 function renderWodV20PagesHtml(model: PaperSheetModel, data: PaperWodV20Model): string {
@@ -508,7 +634,7 @@ function renderWodV20PagesHtml(model: PaperSheetModel, data: PaperWodV20Model): 
         : ''
     }
     ${renderRollLogsHtml(model)}
-  </article>`;
+  </article>${data.relationshipMap ? renderWodRelationshipMapPageHtml(model, data.relationshipMap, 'paper-layout--wod-v20') : ''}`;
 }
 
 function renderDnd5ePagesHtml(model: PaperSheetModel, data: PaperDnd5eModel): string {
@@ -1063,6 +1189,29 @@ const STANDALONE_PAPER_CSS = `
   .paper-note-box { border: 1px solid #999; padding: 4px 5.5px; font-size: 8.3pt; white-space: pre-wrap; margin-bottom: 4px; overflow-wrap: anywhere; }
   .paper-xp-row { display: flex; gap: 10px; font-family: 'JetBrains Mono', monospace; font-size: 7.9pt; font-weight: 700; padding: 3px 5.5px; border: 1px solid #0B0B0B; background: #F6F6F6; margin-bottom: 4px; }
   .paper-link { font-family: 'JetBrains Mono', monospace; font-size: 7.9pt; font-weight: 700; color: #5B0F18; text-decoration: none; }
+  .paper-relmap-meta { font-family: 'JetBrains Mono', monospace; font-size: 7.4pt; font-weight: 700; color: #0B0B0B; text-align: center; margin-bottom: 4px; }
+  .paper-relmap-frame { border: 1px solid #0B0B0B; background: #FFFFFF; padding: 4px; margin-bottom: 6px; break-inside: avoid; page-break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .paper-relmap-svg { display: block; width: 100%; height: auto; max-height: 122mm; background: #FFFFFF; -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; page-break-inside: avoid; }
+  .paper-relmap-arrow-head { fill: #5B0F18; }
+  .paper-relmap-edge { stroke: #0B0B0B; stroke-width: 1.6; fill: none; }
+  .paper-relmap-edge--bond { stroke: #5B0F18; stroke-width: 1.8; }
+  .paper-relmap-edge--neutral { stroke: #0B0B0B; }
+  .paper-relmap-edge--strain { stroke: #5B0F18; }
+  .paper-relmap-edge--hostile { stroke: #5B0F18; stroke-width: 1.5; }
+  .paper-relmap-edge-pill { fill: #FFFFFF; stroke: #0B0B0B; stroke-width: 0.8; }
+  .paper-relmap-edge-text { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 700; fill: #0B0B0B; }
+  .paper-relmap-node-box { fill: #FFFFFF; stroke: #0B0B0B; stroke-width: 1.4; }
+  .paper-relmap-node.is-pc .paper-relmap-node-box { stroke: #5B0F18; stroke-width: 2.2; }
+  .paper-relmap-node-label { font-family: 'Barlow Condensed', 'DM Sans', sans-serif; font-size: 12px; font-weight: 800; fill: #0B0B0B; }
+  .paper-relmap-node-role { font-family: 'DM Sans', sans-serif; font-size: 9.5px; font-weight: 600; fill: #5B0F18; }
+  .paper-relmap-node-kind { font-family: 'JetBrains Mono', monospace; font-size: 8.5px; font-weight: 700; fill: #0B0B0B; text-transform: uppercase; }
+  .paper-relmap-tone-legend { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; border-top: 1px solid #0B0B0B; padding-top: 3px; margin-top: 3px; font-family: 'JetBrains Mono', monospace; font-size: 7pt; color: #0B0B0B; break-inside: avoid; page-break-inside: avoid; }
+  .paper-relmap-tone-item { display: inline-flex; align-items: center; gap: 4px; }
+  .paper-relmap-legend-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; margin-bottom: 4px; }
+  .paper-relmap-item { border: 1px solid #0B0B0B; background: #FFFFFF; color: #0B0B0B; padding: 3px 5px; font-size: 7.8pt; break-inside: avoid; page-break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .paper-relmap-item-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 1.5px; }
+  .paper-relmap-item-role { font-family: 'JetBrains Mono', monospace; font-size: 7pt; font-weight: 700; color: #5B0F18; }
+  .paper-relmap-item-notes { font-size: 7.6pt; color: #0B0B0B; white-space: pre-wrap; overflow-wrap: anywhere; }
 
   /* ==========================================================================
      PRINT STYLE: CLASSIC B&W (Toner/Ink Saver, 100% #0B0B0B on #FFFFFF, 1px)
@@ -1340,6 +1489,35 @@ const STANDALONE_PAPER_CSS = `
   }
   .paper-print-root[data-print-style="minimal"] .paper-cont-fill {
     background: #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-frame,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-item {
+    border: 0.75px solid #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-tone-legend {
+    border-top: 0.75px solid #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-edge--bond,
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-edge--strain,
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-edge--hostile,
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-node.is-pc .paper-relmap-node-box,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-edge--bond,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-edge--strain,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-edge--hostile,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-node.is-pc .paper-relmap-node-box {
+    stroke: #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-arrow-head,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-arrow-head {
+    fill: #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-node-role,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-node-role {
+    fill: #0B0B0B !important;
+  }
+  .paper-print-root[data-print-style="classic-bw"] .paper-relmap-item-role,
+  .paper-print-root[data-print-style="minimal"] .paper-relmap-item-role {
+    color: #0B0B0B !important;
   }
 
   @page { size: A4 portrait; margin: 7mm; }
