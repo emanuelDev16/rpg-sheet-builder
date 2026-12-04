@@ -105,6 +105,7 @@ import { StatusBar } from './components/StatusBar';
 import { SheetModal } from './components/SheetModal';
 import { ProgressionWorkspace } from './components/progression/ProgressionWorkspace';
 import { HomeSheetItem, HomeSystemItem, HomeView } from './components/HomeView';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 
 const RulesSearchPanel = lazy(() =>
   import('./components/RulesSearchPanel').then((m) => ({ default: m.RulesSearchPanel })),
@@ -2339,6 +2340,7 @@ function HydratedAppWorkspace({
           setCustomTemplates((prev) => prev.filter((item) => item.id !== templateId));
         }}
       />
+      <PwaUpdateBanner language={language} />
     </div>
   );
 }

@@ -3504,3 +3504,111 @@ div:has(> [data-testid="home-rules-drawer"]) {
     stroke: CanvasText !important;
   }
 }
+
+/* ============================================================================
+   PWA UPDATE BANNER (Tri-tema: light / dark / eink + forced-colors)
+   ============================================================================ */
+.pwa-update-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: min(420px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 12px 14px;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  font-family: var(--font-ui);
+}
+
+.pwa-update-banner__msg {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  flex: 1 1 180px;
+}
+
+.pwa-update-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pwa-update-banner__btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: var(--shadow-btn);
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.pwa-update-banner__btn--primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+}
+
+.pwa-update-banner__btn--primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.pwa-update-banner__btn--secondary {
+  background-color: var(--bg-strip);
+  color: var(--text-primary);
+}
+
+.pwa-update-banner__btn--secondary:hover {
+  background-color: var(--bg-hover);
+}
+
+.pwa-update-banner__btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+[data-theme="eink"] .pwa-update-banner,
+[data-theme="eink"] .pwa-update-banner * {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pwa-update-banner,
+  .pwa-update-banner__btn {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .pwa-update-banner {
+    border: 2px solid CanvasText !important;
+  }
+
+  .pwa-update-banner__btn {
+    border: 1px solid ButtonText !important;
+  }
+}
+
+@media print {
+  .pwa-update-banner {
+    display: none !important;
+  }
+}

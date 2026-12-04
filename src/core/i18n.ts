@@ -928,6 +928,10 @@ const PT_BR_DICT = {
   'catalogPicker.showMore': 'MOSTRAR MAIS ({{remaining}} RESTANTES)',
   'catalogPicker.countLabel': '{{shown}} DE {{total}} ITENS',
   'catalogPicker.closeBtn': 'FECHAR',
+  'pwa.updateAvailable': 'Nova versão do GridSheet disponível.',
+  'pwa.reload': 'ATUALIZAR',
+  'pwa.dismiss': 'DEPOIS',
+  'pwa.offlineReady': 'GridSheet pronto para uso offline.',
 } as const;
 
 export type TranslationKey = keyof typeof PT_BR_DICT;
@@ -1819,6 +1823,10 @@ export const EN: TranslationDictionary = {
   'catalogPicker.showMore': 'SHOW MORE ({{remaining}} REMAINING)',
   'catalogPicker.countLabel': '{{shown}} OF {{total}} ITEMS',
   'catalogPicker.closeBtn': 'CLOSE',
+  'pwa.updateAvailable': 'A new version of GridSheet is available.',
+  'pwa.reload': 'RELOAD',
+  'pwa.dismiss': 'LATER',
+  'pwa.offlineReady': 'GridSheet is ready for offline use.',
 };
 
 export const ES: TranslationDictionary = {
@@ -2705,6 +2713,10 @@ export const ES: TranslationDictionary = {
   'catalogPicker.showMore': 'MOSTRAR MÁS ({{remaining}} RESTANTES)',
   'catalogPicker.countLabel': '{{shown}} DE {{total}} ELEMENTOS',
   'catalogPicker.closeBtn': 'CERRAR',
+  'pwa.updateAvailable': 'Hay una nueva versión de GridSheet disponible.',
+  'pwa.reload': 'ACTUALIZAR',
+  'pwa.dismiss': 'DESPUÉS',
+  'pwa.offlineReady': 'GridSheet listo para usar sin conexión.',
 };
 
 export const TRANSLATION_DICTIONARIES: Record<AppLanguage, TranslationDictionary> = {
