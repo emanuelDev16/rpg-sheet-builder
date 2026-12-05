@@ -4,11 +4,16 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../core/i18n';
 import { createDefaultSheet } from '../../core/sheetModel';
+import { createDefaultCamera } from '../../core/vtt/camera';
+import { createVttScene } from '../../core/vtt/vttSceneModel';
 import { VttBoardView } from './VttBoardView';
+import { VttCanvasStage } from './VttCanvasStage';
 
 function createMockCtx2d() {
   const fills: string[] = [];
   const strokes: string[] = [];
+  const compositeOps: string[] = [];
+  const drawImages: Array<{ alpha: number }> = [];
   let _fillStyle = '';
   let _strokeStyle = '';
   const ctx = {
@@ -18,27 +23,31 @@ function createMockCtx2d() {
     set strokeStyle(v: string) { _strokeStyle = v; },
     lineWidth: 1,
     globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
     font: '',
     textAlign: 'left',
     textBaseline: 'alphabetic',
     shadowBlur: 8,
     shadowColor: '#000',
     setTransform: vi.fn(),
-    fillRect: vi.fn(() => { fills.push(_fillStyle); }),
+    clearRect: vi.fn(),
+    fillRect: vi.fn(() => { fills.push(_fillStyle); compositeOps.push(ctx.globalCompositeOperation); }),
     strokeRect: vi.fn(() => { strokes.push(_strokeStyle); }),
     beginPath: vi.fn(),
     moveTo: vi.fn(),
     lineTo: vi.fn(),
     arc: vi.fn(),
-    fill: vi.fn(() => { fills.push(_fillStyle); }),
+    fill: vi.fn(() => { fills.push(_fillStyle); compositeOps.push(ctx.globalCompositeOperation); }),
     stroke: vi.fn(() => { strokes.push(_strokeStyle); }),
     setLineDash: vi.fn(),
     fillText: vi.fn(),
-    drawImage: vi.fn(),
+    drawImage: vi.fn(() => { drawImages.push({ alpha: ctx.globalAlpha }); }),
     save: vi.fn(),
     restore: vi.fn(),
     __fills: fills,
     __strokes: strokes,
+    __compositeOps: compositeOps,
+    __drawImages: drawImages,
   };
   return ctx;
 }
@@ -176,5 +185,115 @@ describe('VttBoardView UI (JSDOM)', () => {
     const hugeFile = { name: 'huge.png', type: 'image/png', size: 2 * 1024 * 1024 + 1 } as File;
     fireEvent.change(fileInput, { target: { files: [hugeFile] } });
     expect(screen.getByTestId('vtt-bg-error').textContent).toContain('2 MB');
+  });
+
+  it('toggles GM Fog toolbar, paints reveal rect and hide circle ops, and supports Reveal All / Reset Fog', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+
+    expect(screen.getByTestId('vtt-fog-toolbar')).toBeTruthy();
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('OFF');
+
+    fireEvent.click(screen.getByTestId('vtt-fog-toggle'));
+    expect(screen.getByTestId('vtt-fog-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('ON · 0 op(s)');
+    expect(ctxSpy.__drawImages.some((d) => d.alpha === 0.55)).toBe(true);
+
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 110, clientY: 90 });
+    fireEvent.pointerUp(canvas);
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('ON · 1 op(s)');
+    expect(ctxSpy.__compositeOps).toContain('destination-out');
+
+    fireEvent.click(screen.getByTestId('vtt-fog-mode-hide'));
+    fireEvent.click(screen.getByTestId('vtt-fog-shape-circle'));
+    fireEvent.pointerDown(canvas, { clientX: 40, clientY: 40, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 80, clientY: 40 });
+    fireEvent.pointerUp(canvas);
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('ON · 2 op(s)');
+    expect(ctxSpy.__compositeOps).toContain('source-over');
+
+    fireEvent.click(screen.getByTestId('vtt-fog-reveal-all'));
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('REVEALED · 0 op(s)');
+
+    fireEvent.click(screen.getByTestId('vtt-fog-reset'));
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('ON · 0 op(s)');
+
+    fireEvent.click(screen.getByTestId('vtt-fog-toggle'));
+    expect(screen.getByTestId('vtt-fog-status').textContent).toBe('OFF');
+  });
+
+  it('hides GM Fog toolbar for non-GM online players', () => {
+    render(
+      <VttBoardView
+        activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()}
+        activeCampaignId="camp-1" campaignRole="player"
+      />,
+    );
+    expect(screen.queryByTestId('vtt-fog-toolbar')).toBeNull();
+  });
+
+  it('triggers ephemeral map pings via Ping tool and Shift+Click in eink theme', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="eink" t={t} onBackToSheet={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('vtt-tool-ping'));
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 120, button: 0 });
+    expect(screen.getByTestId('vtt-ping-status').textContent).toContain('Elena');
+    expect(ctxSpy.fillText).toHaveBeenCalledWith('Elena', expect.any(Number), expect.any(Number));
+    expect(ctxSpy.shadowBlur).toBe(0);
+
+    ctxSpy.fillText.mockClear();
+    fireEvent.click(screen.getByTestId('vtt-tool-select'));
+    fireEvent.pointerDown(canvas, { clientX: 180, clientY: 160, button: 0, shiftKey: true });
+    expect(ctxSpy.fillText).toHaveBeenCalledWith('Elena', expect.any(Number), expect.any(Number));
+  });
+
+  it('enforces player-view opacity (1.0), blocks selecting fog-covered tokens, and lets Shift+Click ping in pan mode', () => {
+    const onSelectToken = vi.fn();
+    const onPing = vi.fn();
+    const tok = {
+      id: 'tok-enemy', name: 'Ghoul', x: 100, y: 100, sizeCells: 1, color: '#B91C1C', label: 'GH', isHidden: false,
+    };
+    const coveredScene = createVttScene({
+      tokens: [tok],
+      fogOfWar: { enabled: true, defaultCovered: true, ops: [] },
+    });
+    const { rerender } = render(
+      <VttCanvasStage
+        scene={coveredScene} camera={createDefaultCamera()} tool="pan" snapToGrid={true}
+        selectedTokenId={null} theme="light" t={t} isGmView={false}
+        onCameraChange={vi.fn()} onSelectToken={onSelectToken} onMoveToken={vi.fn()} onPing={onPing}
+      />,
+    );
+
+    expect(ctxSpy.__drawImages.some((d) => d.alpha === 1)).toBe(true);
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, button: 0, shiftKey: true });
+    expect(onPing).toHaveBeenCalledWith(100, 100);
+
+    const revealedScene = createVttScene({
+      tokens: [tok],
+      fogOfWar: { enabled: true, defaultCovered: true, ops: [{ id: 'r1', mode: 'reveal', shape: 'rect', x: 60, y: 60, width: 80, height: 80 }] },
+    });
+    rerender(
+      <VttCanvasStage
+        scene={coveredScene} camera={createDefaultCamera()} tool="select" snapToGrid={true}
+        selectedTokenId={null} theme="light" t={t} isGmView={false}
+        onCameraChange={vi.fn()} onSelectToken={onSelectToken} onMoveToken={vi.fn()} onPing={onPing}
+      />,
+    );
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, button: 0 });
+    expect(onSelectToken).toHaveBeenLastCalledWith(null);
+
+    rerender(
+      <VttCanvasStage
+        scene={revealedScene} camera={createDefaultCamera()} tool="select" snapToGrid={true}
+        selectedTokenId={null} theme="light" t={t} isGmView={false}
+        onCameraChange={vi.fn()} onSelectToken={onSelectToken} onMoveToken={vi.fn()} onPing={onPing}
+      />,
+    );
+    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, button: 0 });
+    expect(onSelectToken).toHaveBeenLastCalledWith('tok-enemy');
   });
 });

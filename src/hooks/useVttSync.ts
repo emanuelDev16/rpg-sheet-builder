@@ -2,26 +2,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TranslateFn } from '../core/i18n';
 import { isOnlineConfigured } from '../core/online/supabaseClient';
 import type { CampaignRole } from '../core/online/types';
-import type { VttInitiativeEntry, VttScene, VttToken } from '../core/vtt/types';
+import {
+  appendFogOp, createDefaultFogOfWar, validateFogOfWar, type VttFogOfWarState, type VttFogOp,
+} from '../core/vtt/fogOfWar';
+import type { VttInitiativeEntry, VttPingEvent, VttScene, VttToken } from '../core/vtt/types';
 import { defaultVttLocalStore, makeVttUuid, type VttLocalStore } from '../core/vtt/vttLocalStore';
 import {
   addToken as addTokenModel, advanceTurn as advanceTurnModel, createVttScene, moveToken as moveTokenModel,
   removeInitiativeEntry as removeInitModel, removeToken as removeTokenModel, updateToken as updateTokenModel,
   updateVttScene as updateSceneModel, upsertInitiativeEntry as upsertInitModel, validateVttScene, validateVttToken,
 } from '../core/vtt/vttSceneModel';
-import { createVttService } from '../core/vtt/vttService';
+import { createVttService, parsePingEvent } from '../core/vtt/vttService';
 
 export { makeVttUuid };
 export const VTT_SYNC_THROTTLE_MS = 150;
+export const VTT_PING_TTL_MS = 2500;
 export type VttSyncState = 'offline' | 'synced' | 'syncing' | 'error';
 export interface UseVttSyncParams {
   activeCampaignId?: string | null; campaignRole?: CampaignRole | null; t?: TranslateFn; onFlash?: (msg: string) => void;
   serviceOverride?: ReturnType<typeof createVttService> | null; configuredOverride?: boolean; localStoreOverride?: VttLocalStore; throttleMs?: number; initialScene?: VttScene;
 }
 export interface UseVttSyncResult {
-  scene: VttScene; isLive: boolean; syncState: VttSyncState; syncNotice: string | null; flushLocal: () => void;
+  scene: VttScene; isLive: boolean; syncState: VttSyncState; syncNotice: string | null; activePings: VttPingEvent[]; flushLocal: () => void;
   moveToken: (tokenId: string, x: number, y: number, snap?: boolean) => void; addToken: (token: VttToken) => void; updateToken: (tokenId: string, patch: Partial<Omit<VttToken, 'id'>>) => void;
   removeToken: (tokenId: string) => void; updateScene: (patch: Partial<Omit<VttScene, 'id' | 'tokens' | 'initiative'>>) => void; upsertInitiative: (entry: VttInitiativeEntry) => void; removeInitiative: (entryId: string) => void; advanceTurn: (delta?: number) => void;
+  sendPing: (x: number, y: number, actorName: string, color?: string) => void;
+  updateFogOfWar: (updater: (prev: VttFogOfWarState) => VttFogOfWarState) => void;
+  applyFogOp: (op: VttFogOp) => void;
 }
 const DEFAULT_ROLLBACK_MSG = 'Change reverted: permission denied or sync failed.';
 
@@ -32,10 +39,13 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
   const localStore = localStoreOverride ?? defaultVttLocalStore;
   const [scene, setScene] = useState<VttScene>(() => initialScene ?? createVttScene(activeCampaignId && configured && service ? { id: makeVttUuid() } : undefined));
   const [isLive, setIsLive] = useState(false); const [syncState, setSyncState] = useState<VttSyncState>('offline'); const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [activePings, setActivePings] = useState<VttPingEvent[]>([]);
   const sceneRef = useRef(scene); sceneRef.current = scene; const isLiveRef = useRef(isLive); isLiveRef.current = isLive;
   const epochRef = useRef(0), initializedRef = useRef(false), remoteSceneSavedRef = useRef(false), localDirtyRef = useRef(false), inFlightRef = useRef(0);
   const localTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const moveTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pingTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const fogOpSeqRef = useRef(0);
   const pendingCoordsRef = useRef(new Map<string, { x: number; y: number }>()), tokenOpSeqRef = useRef(new Map<string, number>());
   const confirmedTokensRef = useRef(new Map<string, VttToken>()), confirmedMetaRef = useRef<VttScene | null>(null);
   const tRef = useRef(t); tRef.current = t; const onFlashRef = useRef(onFlash); onFlashRef.current = onFlash;
@@ -45,6 +55,30 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
     if (localTimerRef.current !== null) { clearTimeout(localTimerRef.current); localTimerRef.current = null; }
     for (const timer of moveTimersRef.current.values()) clearTimeout(timer);
     moveTimersRef.current.clear(); pendingCoordsRef.current.clear();
+    for (const timer of pingTimersRef.current.values()) clearTimeout(timer);
+    pingTimersRef.current.clear();
+    setActivePings([]);
+  }, []);
+  const pushActivePing = useCallback((raw: VttPingEvent) => {
+    const ping = parsePingEvent(raw);
+    if (!ping) return;
+    const prevTimer = pingTimersRef.current.get(ping.id);
+    if (prevTimer) clearTimeout(prevTimer);
+    setActivePings((prev) => {
+      const next = [...prev.filter((p) => p.id !== ping.id), ping];
+      if (next.length > 20) {
+        for (const dropped of next.slice(0, next.length - 20)) {
+          const tmr = pingTimersRef.current.get(dropped.id);
+          if (tmr) { clearTimeout(tmr); pingTimersRef.current.delete(dropped.id); }
+        }
+        return next.slice(-20);
+      }
+      return next;
+    });
+    pingTimersRef.current.set(ping.id, setTimeout(() => {
+      pingTimersRef.current.delete(ping.id);
+      setActivePings((prev) => prev.filter((p) => p.id !== ping.id));
+    }, VTT_PING_TTL_MS));
   }, []);
   const seedConfirmed = useCallback((s: VttScene) => { confirmedMetaRef.current = s; confirmedTokensRef.current.clear(); for (const tok of s.tokens) confirmedTokensRef.current.set(tok.id, tok); }, []);
   const applyScene = useCallback((updater: (prev: VttScene) => VttScene): VttScene => {
@@ -110,14 +144,17 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
         confirmedTokensRef.current.delete(tokenId); applyScene((prev) => removeTokenModel(prev, tokenId));
       },
     });
+    const pingSub = service.subscribeMapPings(activeCampaignId, (incoming) => {
+      if (!cancelled && epochRef.current === epoch) pushActivePing(incoming);
+    });
     setIsLive(sub.ok); setSyncState(sub.ok ? 'synced' : 'offline');
     void service.listScenes(activeCampaignId).then((scenesRes) => {
       if (cancelled || epochRef.current !== epoch || !scenesRes.ok) return;
       const picked = scenesRes.data.find((r) => r.isActive && validateVttScene(r.scene).valid) ?? scenesRes.data.find((r) => validateVttScene(r.scene).valid);
       if (picked) { remoteSceneSavedRef.current = true; confirmedMetaRef.current = picked.scene; sceneRef.current = picked.scene; setScene(picked.scene); void hydrateTokens(picked.scene); }
     });
-    return () => { cancelled = true; epochRef.current += 1; clearTimers(); inFlightRef.current = 0; setIsLive(false); if (sub.ok) void sub.data.unsubscribe(); };
-  }, [activeCampaignId, configured, service, localStore, clearTimers, flushLocal, seedConfirmed, applyScene]);
+    return () => { cancelled = true; epochRef.current += 1; clearTimers(); inFlightRef.current = 0; setIsLive(false); if (sub.ok) void sub.data.unsubscribe(); if (pingSub.ok) void pingSub.data.unsubscribe(); };
+  }, [activeCampaignId, configured, service, localStore, clearTimers, flushLocal, seedConfirmed, applyScene, pushActivePing]);
 
   const nextTokenSeq = (id: string) => { const n = (tokenOpSeqRef.current.get(id) ?? 0) + 1; tokenOpSeqRef.current.set(id, n); return n; };
   const commitRemote = useCallback((op: Promise<{ ok: boolean; offline?: boolean }>, onOk: () => void, onFail: () => void, isCurrent: () => boolean = () => true) => {
@@ -177,9 +214,40 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
       reportRollback();
     });
   }, [activeCampaignId, service, applyScene, scheduleLocalSave, commitRemote, reportRollback]);
+  const sendPing = useCallback((x: number, y: number, actorName: string, color = '#E05263') => {
+    const ping = parsePingEvent({
+      id: makeVttUuid(), x, y, color,
+      actorName: actorName.trim().slice(0, 120) || 'Player',
+      createdAt: new Date().toISOString(),
+    });
+    if (!ping) return;
+    pushActivePing(ping);
+    if (isLiveRef.current && activeCampaignId && service) void service.sendMapPing(activeCampaignId, ping);
+  }, [activeCampaignId, service, pushActivePing]);
+  const updateFogOfWar = useCallback((updater: (prev: VttFogOfWarState) => VttFogOfWarState) => {
+    const curFog = sceneRef.current.fogOfWar ?? createDefaultFogOfWar();
+    const nextFog = updater(curFog);
+    if (nextFog === curFog || !validateFogOfWar(nextFog).valid) return;
+    const next = applyScene((cur) => ({ ...cur, fogOfWar: nextFog }));
+    if (!isLiveRef.current || !activeCampaignId || !service) { scheduleLocalSave(); return; }
+    const seq = ++fogOpSeqRef.current;
+    const isCur = () => fogOpSeqRef.current === seq;
+    const pushFog = !remoteSceneSavedRef.current && roleRef.current !== 'player'
+      ? service.upsertScene(activeCampaignId, next, true)
+      : service.updateSceneFogOfWar(next.id, nextFog);
+    commitRemote(pushFog, () => { remoteSceneSavedRef.current = true; confirmedMetaRef.current = next; }, () => {
+      const meta = confirmedMetaRef.current;
+      applyScene((cur) => {
+        if (meta?.fogOfWar) return { ...cur, fogOfWar: meta.fogOfWar };
+        const { fogOfWar: _drop, ...rest } = cur;
+        return rest;
+      });
+      reportRollback();
+    }, isCur);
+  }, [activeCampaignId, service, applyScene, scheduleLocalSave, commitRemote, reportRollback]);
 
   return {
-    scene, isLive, syncState, syncNotice, flushLocal, moveToken,
+    scene, isLive, syncState, syncNotice, activePings, flushLocal, moveToken,
     addToken: useCallback((tok) => mutateToken(tok.id, (p) => addTokenModel(p, tok), 'upsert'), [mutateToken]),
     updateToken: useCallback((id, patch) => mutateToken(id, (p) => updateTokenModel(p, id, patch), 'upsert'), [mutateToken]),
     removeToken: useCallback((id) => mutateToken(id, (p) => removeTokenModel(p, id), 'delete'), [mutateToken]),
@@ -187,5 +255,8 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
     upsertInitiative: useCallback((entry) => mutateScene((p) => upsertInitModel(p, entry)), [mutateScene]),
     removeInitiative: useCallback((id) => mutateScene((p) => removeInitModel(p, id)), [mutateScene]),
     advanceTurn: useCallback((delta = 1) => mutateScene((p) => advanceTurnModel(p, delta)), [mutateScene]),
+    sendPing,
+    updateFogOfWar,
+    applyFogOp: useCallback((op) => updateFogOfWar((prev) => appendFogOp(prev, op)), [updateFogOfWar]),
   };
 }

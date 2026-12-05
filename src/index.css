@@ -3785,6 +3785,34 @@ div:has(> [data-testid="home-rules-drawer"]) {
   flex-shrink: 0;
 }
 
+.vtt-fog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background-color: var(--bg-strip);
+  border-bottom: var(--border-width) solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.vtt-fog-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.vtt-fog-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-wine);
+}
+
 .vtt-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -3994,6 +4022,7 @@ div:has(> [data-testid="home-rules-drawer"]) {
 
 @media (forced-colors: active) {
   .vtt-toolbar,
+  .vtt-fog-toolbar,
   .vtt-sidebar,
   .vtt-section,
   .vtt-input,
