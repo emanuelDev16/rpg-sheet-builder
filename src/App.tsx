@@ -1628,6 +1628,8 @@ function HydratedAppWorkspace({
             activeSheet={sheet}
             theme={theme}
             t={t.t}
+            activeCampaignId={activeCampaignId}
+            campaignRole={campaignSync.campaignRole}
             onBackToSheet={() => setActiveView('sheet')}
             onFlash={triggerFlash}
           />
