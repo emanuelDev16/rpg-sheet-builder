@@ -1,6 +1,7 @@
 import { sanitizeUrl } from '../pureHtmlExporter.ts';
 import { findDangerousKeyPath } from '../sheetValidation.ts';
 import { clampGridSize, snapWorldToGrid, VTT_DEFAULT_GRID_SIZE, VTT_MAX_GRID_SIZE, VTT_MIN_GRID_SIZE } from './camera.ts';
+import { cloneFogOfWar, validateFogOfWar } from './fogOfWar.ts';
 import type { VttInitiativeEntry, VttScene, VttToken, VttValidationResult } from './types.ts';
 
 export const VTT_MAX_TOKENS = 100, VTT_MAX_INITIATIVE = 50, VTT_MAX_COORD = 1e9;
@@ -97,6 +98,7 @@ export function validateVttScene(raw: unknown): VttValidationResult {
   if (!Number.isInteger(r.activeTurnIndex)) errors.push('Scene activeTurnIndex must be an integer.');
   else if (initLen === 0 && r.activeTurnIndex !== 0) errors.push('Scene activeTurnIndex must be 0 when initiative is empty.');
   else if (initLen > 0 && ((r.activeTurnIndex as number) < 0 || (r.activeTurnIndex as number) >= initLen)) errors.push('Scene activeTurnIndex out of bounds.');
+  if (r.fogOfWar !== undefined) { const fog = validateFogOfWar(r.fogOfWar); if (!fog.valid) errors.push(`Scene fogOfWar: ${fog.errors[0]}`); }
   return { valid: errors.length === 0, errors };
 }
 
@@ -130,11 +132,12 @@ export function createVttScene(partial?: Partial<VttScene>): VttScene {
     ...mergeSceneFields(DEFAULT_SCENE, partial),
     id: isNonEmptyStr(partial?.id, 128) ? partial.id : DEFAULT_SCENE.id,
     ...(bg ? { backgroundUrl: bg } : {}),
+    ...(partial?.fogOfWar && validateFogOfWar(partial.fogOfWar).valid ? { fogOfWar: cloneFogOfWar(partial.fogOfWar) } : {}),
     tokens, initiative, activeTurnIndex,
   };
 }
 
-export function updateVttScene(scene: VttScene, patch: Partial<Omit<VttScene, 'id' | 'tokens' | 'initiative'>>): VttScene {
+export function updateVttScene(scene: VttScene, patch: Partial<Omit<VttScene, 'id' | 'tokens' | 'initiative' | 'fogOfWar'>>): VttScene {
   const next = mergeSceneFields(scene, patch);
   if ('backgroundUrl' in patch) {
     if (patch.backgroundUrl === '' || patch.backgroundUrl === undefined) delete next.backgroundUrl;
