@@ -120,6 +120,7 @@ const RollDiceChips = lazy(() =>
 );
 const WodRelationshipMapView = lazy(() => import('./components/wod/WodRelationshipMapView'));
 const OnlineLobbyView = lazy(() => import('./components/online/OnlineLobbyView'));
+const VttBoardView = lazy(() => import('./components/vtt/VttBoardView'));
 
 function LazySectionFallback({ label }: { label: string }) {
   return (
@@ -303,7 +304,7 @@ function HydratedAppWorkspace({
 }: HydratedAppWorkspaceProps) {
   const hydrated = use(hydrationResource.promise);
   const [workspace, setWorkspace] = useState<WorkspaceState>(hydrated.workspace);
-  const [activeView, setActiveView] = useState<'home' | 'sheet' | 'online'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'sheet' | 'online' | 'vtt'>('home');
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [homeRulesOpen, setHomeRulesOpen] = useState(false);
   const homeRulesDrawerRef = useRef<HTMLElement>(null);
@@ -1486,6 +1487,12 @@ function HydratedAppWorkspace({
           setShowRelationshipMap(false);
           setActiveView('online');
         }}
+        onGoVtt={() => {
+          setMobileSidebarOpen(false);
+          setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
+          setActiveView('vtt');
+        }}
         onChangeSystemCode={(systemCode) => setSheet((prev) => ({ ...prev, systemCode }))}
         onSwitchSystem={handleSwitchSystem}
         onChangeLanguage={onChangeLanguage}
@@ -1613,6 +1620,16 @@ function HydratedAppWorkspace({
             onBackToSheet={() => setActiveView('sheet')}
             onFlash={triggerFlash}
             t={t.t}
+          />
+        </Suspense>
+      ) : activeView === 'vtt' ? (
+        <Suspense fallback={<LazySectionFallback label={t.t('vtt.loading')} />}>
+          <VttBoardView
+            activeSheet={sheet}
+            theme={theme}
+            t={t.t}
+            onBackToSheet={() => setActiveView('sheet')}
+            onFlash={triggerFlash}
           />
         </Suspense>
       ) : (
