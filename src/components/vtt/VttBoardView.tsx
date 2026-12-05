@@ -1,14 +1,16 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
 import type { CampaignRole } from '../../core/online/types';
 import { sanitizeUrl } from '../../core/pureHtmlExporter';
 import type { CharacterSheetState } from '../../core/sheetTypes';
 import { createDefaultCamera, snapWorldToGrid, zoomCameraAtPoint } from '../../core/vtt/camera';
+import { resetFogOfWar, revealAllFog } from '../../core/vtt/fogOfWar';
 import type { VttToken } from '../../core/vtt/types';
 import { sanitizeVttBackgroundUrl } from '../../core/vtt/vttSceneModel';
 import { makeVttUuid, useVttSync, type VttSyncState } from '../../hooks/useVttSync';
 import type { ThemeMode } from '../../utils/theme';
-import { VttCanvasStage, type VttTool } from './VttCanvasStage';
+import { isPointCoveredByFog, VttCanvasStage, type VttTool } from './VttCanvasStage';
+import { VttFogToolbar } from './VttFogToolbar';
 import { VttSidebarPanel } from './VttSidebarPanel';
 
 export interface VttBoardViewProps {
@@ -49,20 +51,33 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
   activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
 }) => {
   const {
-    scene, syncState, syncNotice, flushLocal,
+    scene, syncState, syncNotice, activePings, flushLocal,
     moveToken, addToken, updateToken, removeToken, updateScene, upsertInitiative, removeInitiative, advanceTurn,
+    sendPing, updateFogOfWar, applyFogOp,
   } = useVttSync({ activeCampaignId, campaignRole, t, onFlash });
+  const canManageFog = !activeCampaignId || campaignRole === 'gm';
   const [camera, setCamera] = useState(() => createDefaultCamera());
   const [tool, setTool] = useState<VttTool>('select');
+  const [fogMode, setFogMode] = useState<'reveal' | 'hide'>('reveal');
+  const [fogShape, setFogShape] = useState<'rect' | 'circle'>('rect');
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [selectedTokenId, setSelectedTokenId] = useState<string | null>(null);
   const [localBgDataUrl, setLocalBgDataUrl] = useState<string | undefined>(undefined);
   const [bgError, setBgError] = useState<string | null>(null);
   const bgRequestIdRef = useRef(0);
 
+  useEffect(() => {
+    if (!canManageFog && tool === 'fog') setTool('select');
+  }, [canManageFog, tool]);
+
+  const sidebarScene = useMemo(() => {
+    if (canManageFog || !scene.fogOfWar?.enabled) return scene;
+    return { ...scene, tokens: scene.tokens.filter((tok) => !isPointCoveredByFog(scene.fogOfWar, tok.x, tok.y)) };
+  }, [canManageFog, scene]);
+
   const selectedToken = useMemo(
-    () => scene.tokens.find((tok) => tok.id === selectedTokenId) ?? null,
-    [scene.tokens, selectedTokenId],
+    () => sidebarScene.tokens.find((tok) => tok.id === selectedTokenId) ?? null,
+    [sidebarScene.tokens, selectedTokenId],
   );
 
   const spawnToken = (name: string, color: string, hpCurrent?: number, hpMax?: number, sheetId?: string) => {
@@ -131,10 +146,11 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           <span role="status" data-testid="vtt-sync-badge" className="vtt-pill">
             {t(SYNC_LABEL_KEYS[syncState])}
           </span>
-          {(['select', 'pan', 'ruler'] as const).map((id) => (
+          {(['select', 'pan', 'ruler', 'ping'] as const).map((id) => (
             <button key={id} type="button" data-testid={`vtt-tool-${id}`} aria-pressed={tool === id}
+              title={id === 'ping' ? t('vtt.ping.hint') : undefined}
               className={`vtt-btn ${tool === id ? 'vtt-btn--active' : 'vtt-btn--secondary'}`} onClick={() => setTool(id)}>
-              {t(`vtt.tool${id[0].toUpperCase()}${id.slice(1)}` as 'vtt.toolSelect' | 'vtt.toolPan' | 'vtt.toolRuler')}
+              {t(id === 'ping' ? 'vtt.ping.tool' : `vtt.tool${id[0].toUpperCase()}${id.slice(1)}` as 'vtt.toolSelect' | 'vtt.toolPan' | 'vtt.toolRuler')}
             </button>
           ))}
         </div>
@@ -157,17 +173,39 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           </button>
         </div>
       </div>
+      {canManageFog && (
+        <VttFogToolbar
+          fog={scene.fogOfWar}
+          isFogToolActive={tool === 'fog'}
+          fogMode={fogMode}
+          fogShape={fogShape}
+          t={t}
+          onToggleFog={() => {
+            const nextEnabled = !scene.fogOfWar?.enabled;
+            updateFogOfWar((prev) => ({ ...prev, enabled: nextEnabled }));
+            if (nextEnabled) setTool('fog');
+            else if (tool === 'fog') setTool('select');
+          }}
+          onSelectMode={(mode) => { setFogMode(mode); setTool('fog'); }}
+          onSelectShape={(shape) => { setFogShape(shape); setTool('fog'); }}
+          onResetFog={() => { updateFogOfWar(resetFogOfWar); setTool('fog'); }}
+          onRevealAll={() => updateFogOfWar(revealAllFog)}
+        />
+      )}
       {syncNotice && <p role="alert" data-testid="vtt-sync-notice" className="vtt-alert px-3 py-1">{syncNotice}</p>}
 
       <div className="vtt-workspace">
         <VttCanvasStage
           scene={scene} backgroundUrl={localBgDataUrl ?? scene.backgroundUrl} camera={camera}
           tool={tool} snapToGrid={snapToGrid} selectedTokenId={selectedTokenId} theme={theme} t={t}
+          isGmView={canManageFog} fogMode={fogMode} fogShape={fogShape} pings={activePings}
           onCameraChange={setCamera} onSelectToken={setSelectedTokenId}
           onMoveToken={(id, x, y) => moveToken(id, x, y, snapToGrid)}
+          onCommitFogOp={applyFogOp}
+          onPing={(x, y) => sendPing(x, y, sheetName)}
         />
         <VttSidebarPanel
-          scene={scene} sheetName={sheetName} selectedToken={selectedToken} bgError={bgError} t={t}
+          scene={sidebarScene} sheetName={sheetName} selectedToken={selectedToken} bgError={bgError} t={t}
           onSpawnFromSheet={() => {
             const hp = extractSheetHp(activeSheet);
             spawnToken(sheetName, '#5B0F18', hp.current, hp.max, activeSheet.id);

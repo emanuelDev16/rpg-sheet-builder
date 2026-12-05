@@ -4,11 +4,12 @@ import { act, renderHook } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../core/i18n';
-import type { VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord } from '../core/vtt/types';
+import type { VttFogOfWarState } from '../core/vtt/fogOfWar';
+import type { VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord } from '../core/vtt/types';
 import { clearLocalVttScene, defaultVttLocalStore, loadLocalVttScene, saveLocalVttScene } from '../core/vtt/vttLocalStore';
 import { createVttScene } from '../core/vtt/vttSceneModel';
 import type { createVttService } from '../core/vtt/vttService';
-import { useVttSync } from './useVttSync';
+import { useVttSync, VTT_PING_TTL_MS } from './useVttSync';
 
 type VttService = ReturnType<typeof createVttService>;
 const makeTok = (id = 'tok-1', x = 32, y = 32): VttToken => ({
@@ -17,13 +18,27 @@ const makeTok = (id = 'tok-1', x = 32, y = 32): VttToken => ({
 
 function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialTokens?: VttTokenRecord[] } = {}) {
   const unsubscribes = [vi.fn(async () => {}), vi.fn(async () => {})];
+  const pingUnsubscribes = [vi.fn(async () => {}), vi.fn(async () => {})];
   let subIdx = 0;
+  let pingSubIdx = 0;
   let handlers: VttRealtimeHandlers = {};
+  let pingHandler: ((ping: VttPingEvent) => void) | null = null;
   const service = {
     listScenes: vi.fn(async () => ({ ok: true as const, data: opts.initialScenes ?? [] })),
     upsertScene: vi.fn(async (campaignId: string, scene: VttScene, isActive = true) => ({
       ok: true as const, data: { id: scene.id, campaignId, scene, isActive, updatedAt: '2026-12-04T00:00:00Z' },
     })),
+    updateSceneFogOfWar: vi.fn(async (sceneId: string, fogOfWar: VttFogOfWarState) => ({
+      ok: true as const,
+      data: { id: sceneId, campaignId: 'camp-1', scene: createVttScene({ id: sceneId, fogOfWar }), isActive: true, updatedAt: '2026-12-04T00:00:00Z' },
+    })),
+    sendMapPing: vi.fn(async (_cid: string, ping: VttPingEvent) => ({ ok: true as const, data: ping })),
+    subscribeMapPings: vi.fn((_cid: string, onPing: (ping: VttPingEvent) => void) => {
+      pingHandler = onPing;
+      const fn = pingUnsubscribes[pingSubIdx] ?? vi.fn(async () => {});
+      pingSubIdx += 1;
+      return { ok: true as const, data: { unsubscribe: fn } };
+    }),
     deleteScene: vi.fn(async () => ({ ok: true as const, data: null })),
     listTokens: vi.fn(async () => ({ ok: true as const, data: opts.initialTokens ?? [] })),
     upsertToken: vi.fn(async (campaignId: string, sceneId: string, token: VttToken) => ({
@@ -41,7 +56,7 @@ function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialTok
       return { ok: true as const, data: { unsubscribe: fn } };
     }),
   } as unknown as VttService;
-  return { service, unsubscribes, getHandlers: () => handlers };
+  return { service, unsubscribes, pingUnsubscribes, getHandlers: () => handlers, getPingHandler: () => pingHandler };
 }
 
 describe('useVttSync & vttLocalStore', () => {
@@ -240,5 +255,78 @@ describe('useVttSync & vttLocalStore', () => {
     expect(await loadLocalVttScene()).toMatchObject({ id: 'solo-1', name: 'SoloFallback' });
     localStorage.setItem('gridsheet_vtt_scene_v1:solo-active', '{"id":"bad","__proto__":{"polluted":true}}');
     expect(await loadLocalVttScene()).toBeNull();
+  });
+
+  it('syncs fog of war ops optimistically and rolls back on remote failure', async () => {
+    const scene = createVttScene({ id: 'scene-fog' });
+    const sceneRec: VttSceneRecord = { id: 'scene-fog', campaignId: 'camp-1', scene, isActive: true, updatedAt: '2026-12-04T00:00:00Z' };
+    const h = makeServiceHarness({ initialScenes: [sceneRec] });
+
+    const { result } = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: h.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+    await act(async () => {
+      result.current.updateFogOfWar((prev) => ({ ...prev, enabled: true }));
+      await Promise.resolve();
+    });
+    expect(result.current.scene.fogOfWar?.enabled).toBe(true);
+    expect(h.service.updateSceneFogOfWar).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      result.current.applyFogOp({ id: 'op-1', mode: 'reveal', shape: 'rect', x: 10, y: 10, width: 64, height: 64 });
+      await Promise.resolve();
+    });
+    expect(result.current.scene.fogOfWar?.ops).toHaveLength(1);
+
+    vi.mocked(h.service.updateSceneFogOfWar).mockResolvedValueOnce({ ok: false, error: 'RLS denied' });
+    await act(async () => {
+      result.current.applyFogOp({ id: 'op-2', mode: 'hide', shape: 'circle', x: 20, y: 20, radius: 32 });
+      await Promise.resolve();
+    });
+    expect(result.current.scene.fogOfWar?.ops).toHaveLength(1);
+    expect(result.current.syncState).toBe('error');
+    expect(result.current.syncNotice).toBe(t('vtt.syncRollbackNotice'));
+
+    const unsavedHarness = makeServiceHarness();
+    vi.mocked(unsavedHarness.service.upsertScene).mockResolvedValueOnce({ ok: false, error: 'RLS denied' });
+    const unsavedHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: unsavedHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => {
+      unsavedHook.result.current.updateFogOfWar((prev) => ({ ...prev, enabled: true }));
+      await Promise.resolve();
+    });
+    expect('fogOfWar' in unsavedHook.result.current.scene).toBe(false);
+    expect(unsavedHook.result.current.syncState).toBe('error');
+  });
+
+  it('broadcasts local pings, receives remote pings, and auto-expires after 2.5s', async () => {
+    vi.useFakeTimers();
+    const h = makeServiceHarness();
+    const { result, unmount } = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: h.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); });
+
+    act(() => { result.current.sendPing(128, 256, 'Elena'); });
+    expect(result.current.activePings).toHaveLength(1);
+    expect(result.current.activePings[0]).toMatchObject({ x: 128, y: 256, actorName: 'Elena' });
+    expect(h.service.sendMapPing).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      h.getPingHandler()?.({
+        id: 'remote-ping-1', x: 300, y: 400, color: '#1D4ED8', actorName: 'GM', createdAt: '2026-12-05T12:00:00.000Z',
+      });
+    });
+    expect(result.current.activePings).toHaveLength(2);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(VTT_PING_TTL_MS + 5); });
+    expect(result.current.activePings).toHaveLength(0);
+
+    unmount();
+    expect(h.pingUnsubscribes[0]).toHaveBeenCalledTimes(1);
   });
 });
