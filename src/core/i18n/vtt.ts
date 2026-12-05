@@ -57,6 +57,11 @@ export const VTT_PT_BR = {
   'vtt.initEmpty': 'Nenhum participante na iniciativa.',
   'vtt.initRemoveBtn': 'Remover {{name}} da iniciativa',
   'vtt.initActiveBadge': 'TURNO',
+  'vtt.syncOffline': 'MODO LOCAL',
+  'vtt.syncLive': 'AO VIVO',
+  'vtt.syncSaving': 'SINCRONIZANDO...',
+  'vtt.syncError': 'ERRO DE SYNC',
+  'vtt.syncRollbackNotice': 'Alteração revertida: sem permissão ou falha ao sincronizar.',
 } as const;
 
 export const VTT_EN = {
@@ -117,6 +122,11 @@ export const VTT_EN = {
   'vtt.initEmpty': 'No combatants in initiative.',
   'vtt.initRemoveBtn': 'Remove {{name}} from initiative',
   'vtt.initActiveBadge': 'TURN',
+  'vtt.syncOffline': 'LOCAL (OFFLINE)',
+  'vtt.syncLive': 'LIVE SYNC',
+  'vtt.syncSaving': 'SYNCING...',
+  'vtt.syncError': 'SYNC ERROR',
+  'vtt.syncRollbackNotice': 'Change reverted: permission denied or sync failed.',
 } as const;
 
 export const VTT_ES = {
@@ -177,4 +187,9 @@ export const VTT_ES = {
   'vtt.initEmpty': 'Sin participantes en iniciativa.',
   'vtt.initRemoveBtn': 'Quitar a {{name}} de iniciativa',
   'vtt.initActiveBadge': 'TURNO',
+  'vtt.syncOffline': 'MODO LOCAL',
+  'vtt.syncLive': 'EN VIVO',
+  'vtt.syncSaving': 'SINCRONIZANDO...',
+  'vtt.syncError': 'ERROR DE SYNC',
+  'vtt.syncRollbackNotice': 'Cambio revertido: sin permiso o fallo al sincronizar.',
 } as const;

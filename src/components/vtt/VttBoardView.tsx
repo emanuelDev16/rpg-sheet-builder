@@ -1,13 +1,12 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
+import type { CampaignRole } from '../../core/online/types';
 import { sanitizeUrl } from '../../core/pureHtmlExporter';
 import type { CharacterSheetState } from '../../core/sheetTypes';
 import { createDefaultCamera, snapWorldToGrid, zoomCameraAtPoint } from '../../core/vtt/camera';
-import type { VttScene, VttToken } from '../../core/vtt/types';
-import {
-  addToken, advanceTurn, createVttScene, moveToken, removeInitiativeEntry, removeToken,
-  sanitizeVttBackgroundUrl, updateToken, updateVttScene, upsertInitiativeEntry,
-} from '../../core/vtt/vttSceneModel';
+import type { VttToken } from '../../core/vtt/types';
+import { sanitizeVttBackgroundUrl } from '../../core/vtt/vttSceneModel';
+import { makeVttUuid, useVttSync, type VttSyncState } from '../../hooks/useVttSync';
 import type { ThemeMode } from '../../utils/theme';
 import { VttCanvasStage, type VttTool } from './VttCanvasStage';
 import { VttSidebarPanel } from './VttSidebarPanel';
@@ -18,7 +17,13 @@ export interface VttBoardViewProps {
   t: TranslateFn;
   onBackToSheet: () => void;
   onFlash?: (msg: string) => void;
+  activeCampaignId?: string | null;
+  campaignRole?: CampaignRole | null;
 }
+
+const SYNC_LABEL_KEYS: Record<VttSyncState, 'vtt.syncOffline' | 'vtt.syncLive' | 'vtt.syncSaving' | 'vtt.syncError'> = {
+  offline: 'vtt.syncOffline', synced: 'vtt.syncLive', syncing: 'vtt.syncSaving', error: 'vtt.syncError',
+};
 
 const MAX_LOCAL_BG_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -40,8 +45,13 @@ function extractSheetHp(sheet: CharacterSheetState): { current?: number; max?: n
 
 const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, t, onBackToSheet, onFlash }) => {
-  const [scene, setScene] = useState<VttScene>(() => createVttScene());
+export const VttBoardView: React.FC<VttBoardViewProps> = ({
+  activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
+}) => {
+  const {
+    scene, syncState, syncNotice, flushLocal,
+    moveToken, addToken, updateToken, removeToken, updateScene, upsertInitiative, removeInitiative, advanceTurn,
+  } = useVttSync({ activeCampaignId, campaignRole, t, onFlash });
   const [camera, setCamera] = useState(() => createDefaultCamera());
   const [tool, setTool] = useState<VttTool>('select');
   const [snapToGrid, setSnapToGrid] = useState(true);
@@ -59,14 +69,14 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
     const cleanName = name.trim().slice(0, 120) || t('vtt.defaultNpcName');
     const step = (scene.tokens.length % 5) * scene.gridSize;
     const pos = snapWorldToGrid(camera.x + scene.gridSize * 2 + step, camera.y + scene.gridSize * 2, scene.gridSize, 1);
-    const id = makeId('tok');
+    const id = makeVttUuid();
     const tok: VttToken = {
       id, name: cleanName, x: pos.x, y: pos.y, sizeCells: 1, color,
       label: cleanName.slice(0, 2).toUpperCase(), isHidden: false,
       ...(sheetId ? { sheetId } : {}),
       ...(hpMax !== undefined ? { hpCurrent: hpCurrent ?? hpMax, hpMax } : {}),
     };
-    setScene((prev) => addToken(prev, tok));
+    addToken(tok);
     setSelectedTokenId(id);
   };
 
@@ -81,7 +91,7 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
     }
     setBgError(null);
     setLocalBgDataUrl(undefined);
-    setScene((prev) => updateVttScene(prev, { backgroundUrl: valid }));
+    updateScene({ backgroundUrl: valid });
   };
 
   const handleUploadBackgroundFile = (file: File) => {
@@ -98,10 +108,10 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
       const sceneUrl = sanitizeVttBackgroundUrl(cleaned);
       if (sceneUrl) {
         setLocalBgDataUrl(undefined);
-        setScene((prev) => updateVttScene(prev, { backgroundUrl: sceneUrl }));
+        updateScene({ backgroundUrl: sceneUrl });
       } else {
         setLocalBgDataUrl(cleaned);
-        setScene((prev) => updateVttScene(prev, { backgroundUrl: undefined }));
+        updateScene({ backgroundUrl: undefined });
       }
     };
     reader.onerror = () => { if (reqId === bgRequestIdRef.current) setBgError(t('vtt.bgFileInvalid')); };
@@ -118,6 +128,9 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
           <h1 className="font-mono-tech text-sm sm:text-base font-bold uppercase tracking-wider text-[var(--ink-primary)] mr-2">
             {t('vtt.heading')}
           </h1>
+          <span role="status" data-testid="vtt-sync-badge" className="vtt-pill">
+            {t(SYNC_LABEL_KEYS[syncState])}
+          </span>
           {(['select', 'pan', 'ruler'] as const).map((id) => (
             <button key={id} type="button" data-testid={`vtt-tool-${id}`} aria-pressed={tool === id}
               className={`vtt-btn ${tool === id ? 'vtt-btn--active' : 'vtt-btn--secondary'}`} onClick={() => setTool(id)}>
@@ -134,22 +147,24 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
             onClick={() => setCamera((c) => zoomCameraAtPoint(c, 400, 300, c.zoom * 1.25))}>{t('vtt.zoomIn')}</button>
           <button type="button" data-testid="vtt-grid-toggle" aria-pressed={scene.gridVisible}
             className={`vtt-btn ${scene.gridVisible ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
-            onClick={() => setScene((p) => updateVttScene(p, { gridVisible: !p.gridVisible }))}>{t('vtt.gridToggle')}</button>
+            onClick={() => updateScene({ gridVisible: !scene.gridVisible })}>{t('vtt.gridToggle')}</button>
           <button type="button" data-testid="vtt-snap-toggle" aria-pressed={snapToGrid}
             className={`vtt-btn ${snapToGrid ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
             onClick={() => setSnapToGrid((v) => !v)}>{t('vtt.snapToggle')}</button>
-          <button type="button" data-testid="vtt-back-btn" className="vtt-btn vtt-btn--secondary" onClick={onBackToSheet}>
+          <button type="button" data-testid="vtt-back-btn" className="vtt-btn vtt-btn--secondary"
+            onClick={() => { flushLocal(); onBackToSheet(); }}>
             {t('vtt.backToSheet')}
           </button>
         </div>
       </div>
+      {syncNotice && <p role="alert" data-testid="vtt-sync-notice" className="vtt-alert px-3 py-1">{syncNotice}</p>}
 
       <div className="vtt-workspace">
         <VttCanvasStage
           scene={scene} backgroundUrl={localBgDataUrl ?? scene.backgroundUrl} camera={camera}
           tool={tool} snapToGrid={snapToGrid} selectedTokenId={selectedTokenId} theme={theme} t={t}
           onCameraChange={setCamera} onSelectToken={setSelectedTokenId}
-          onMoveToken={(id, x, y) => setScene((p) => moveToken(p, id, x, y, snapToGrid))}
+          onMoveToken={(id, x, y) => moveToken(id, x, y, snapToGrid)}
         />
         <VttSidebarPanel
           scene={scene} sheetName={sheetName} selectedToken={selectedToken} bgError={bgError} t={t}
@@ -160,20 +175,20 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({ activeSheet, theme, 
           }}
           onSpawnNpc={(name, hpMax) => spawnToken(name, '#1D4ED8', hpMax, hpMax)}
           onSelectToken={(id) => setSelectedTokenId(id)}
-          onUpdateToken={(id, patch) => setScene((p) => updateToken(p, id, patch))}
-          onNudgeToken={(id, dx, dy) => setScene((p) => {
-            const tok = p.tokens.find((item) => item.id === id);
-            return tok ? moveToken(p, id, tok.x + dx * p.gridSize, tok.y + dy * p.gridSize, snapToGrid) : p;
-          })}
-          onDeleteToken={(id) => { setScene((p) => removeToken(p, id)); if (selectedTokenId === id) setSelectedTokenId(null); }}
-          onAddInitiative={(name, score, tokenId) => setScene((p) => upsertInitiativeEntry(p, {
+          onUpdateToken={(id, patch) => updateToken(id, patch)}
+          onNudgeToken={(id, dx, dy) => {
+            const tok = scene.tokens.find((item) => item.id === id);
+            if (tok) moveToken(id, tok.x + dx * scene.gridSize, tok.y + dy * scene.gridSize, snapToGrid);
+          }}
+          onDeleteToken={(id) => { removeToken(id); if (selectedTokenId === id) setSelectedTokenId(null); }}
+          onAddInitiative={(name, score, tokenId) => upsertInitiative({
             id: makeId('init'), name, initiative: score, ...(tokenId ? { tokenId } : {}),
-          }))}
-          onRemoveInitiative={(id) => setScene((p) => removeInitiativeEntry(p, id))}
-          onNextTurn={() => setScene((p) => advanceTurn(p, 1))}
+          })}
+          onRemoveInitiative={(id) => removeInitiative(id)}
+          onNextTurn={() => advanceTurn(1)}
           onApplyBackgroundUrl={handleApplyBackgroundUrl}
           onUploadBackgroundFile={handleUploadBackgroundFile}
-          onClearBackground={() => { bgRequestIdRef.current += 1; setBgError(null); setLocalBgDataUrl(undefined); setScene((p) => updateVttScene(p, { backgroundUrl: undefined })); }}
+          onClearBackground={() => { bgRequestIdRef.current += 1; setBgError(null); setLocalBgDataUrl(undefined); updateScene({ backgroundUrl: undefined }); }}
         />
       </div>
     </main>
