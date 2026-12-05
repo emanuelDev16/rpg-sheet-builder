@@ -5,6 +5,7 @@ import { getSupabaseClient } from '../../core/online/supabaseClient';
 import type { Campaign, CampaignMember, CampaignSheetRecord, OnlineSession } from '../../core/online/types';
 import type { CharacterSheetState } from '../../core/sheetTypes';
 import { resolveSheetRecordId } from '../../core/sheetsStore';
+import { CampaignRelationshipMapPanel } from './CampaignRelationshipMapPanel';
 
 export interface CampaignRoomPanelProps {
   campaign: Campaign;
@@ -23,6 +24,7 @@ export const CampaignRoomPanel: React.FC<CampaignRoomPanelProps> = ({
   const [sheets, setSheets] = useState<CampaignSheetRecord[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<'room' | 'map'>('room');
 
   const isGm = campaign.gmUserId === session.userId;
   const activeSheetId = resolveSheetRecordId(activeSheet);
@@ -53,7 +55,7 @@ export const CampaignRoomPanel: React.FC<CampaignRoomPanelProps> = ({
     }
   }, [campaign.id, service]);
 
-  useEffect(() => { void loadRoomData(); }, [loadRoomData]);
+  useEffect(() => { setActiveTab('room'); void loadRoomData(); }, [campaign.id, loadRoomData]);
 
   const handleCopyInvite = async () => {
     try { await navigator.clipboard?.writeText(campaign.inviteCode); } catch { /* clipboard optional */ }
@@ -106,10 +108,19 @@ export const CampaignRoomPanel: React.FC<CampaignRoomPanelProps> = ({
             {campaign.systemId} · {t('online.roomInviteLabel')} <strong className="text-[var(--ink-primary)]">{campaign.inviteCode}</strong>
           </p>
         </div>
-        <button type="button" className="online-btn online-btn--secondary" onClick={() => void handleCopyInvite()}>
-          {t('online.copyCodeBtn')}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label={t('online.relMap.tabAria')} className="inline-flex border-[length:var(--border-width)] border-[var(--border-color)] rounded-[var(--radius-pill)] overflow-hidden">
+            <button type="button" aria-pressed={activeTab === 'room'} data-testid="campaign-room-tab-room" onClick={() => setActiveTab('room')} className={`wod-relmap-mode-btn${activeTab === 'room' ? ' is-active' : ''}`}>{t('online.relMap.tabRoom')}</button>
+            <button type="button" aria-pressed={activeTab === 'map'} data-testid="campaign-room-tab-map" onClick={() => setActiveTab('map')} className={`wod-relmap-mode-btn${activeTab === 'map' ? ' is-active' : ''}`}>{t('online.relMap.tabPartyMap')}</button>
+          </div>
+          <button type="button" className="online-btn online-btn--secondary" onClick={() => void handleCopyInvite()}>{t('online.copyCodeBtn')}</button>
+        </div>
       </div>
+
+      {activeTab === 'map' ? (
+        <CampaignRelationshipMapPanel key={campaign.id} campaignId={campaign.id} campaignSystemId={campaign.systemId} sheets={sheets} service={service} t={t} onFlash={onFlash} />
+      ) : (
+        <>
 
       <div>
         <h3 className="online-section-title mb-2">{t('online.rosterTitle')}</h3>
@@ -173,6 +184,8 @@ export const CampaignRoomPanel: React.FC<CampaignRoomPanelProps> = ({
         )}
       </div>
       {errorMsg && <p role="alert" className="online-alert">{errorMsg}</p>}
+        </>
+      )}
     </section>
   );
 };
