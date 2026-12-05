@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from '../online/supabaseClient.ts';
 import type { OnlineResult, RealtimeSubscriptionHandle } from '../online/types.ts';
-import { findDangerousKeyPath } from '../sheetValidation.ts';
+import { findDangerousKeyPath, isValidIsoDateTime } from '../sheetValidation.ts';
+import { validateFogOfWar, type VttFogOfWarState } from './fogOfWar.ts';
 import type {
-  VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord,
+  VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord,
 } from './types.ts';
 import { sanitizeVttBackgroundUrl, validateVttScene, validateVttToken, VTT_MAX_COORD } from './vttSceneModel.ts';
 
@@ -12,6 +13,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && type
 const asStr = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const asBool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
 const asNum = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+// private: true => members-only via realtime.messages RLS (migration 0003); public topics would let anyone spy/spoof pings.
+const PING_CHANNEL_OPTS = { config: { private: true, broadcast: { self: false, ack: false } } };
+const PING_COLOR_RE = /^(?:#[0-9a-f]{3,8}|[a-z]{3,20})$/i;
+const pingTopic = (campaignId: string) => `vtt-pings:${campaignId}`;
+const isShortStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+export function parsePingEvent(raw: unknown): VttPingEvent | null {
+  if (!isRecord(raw) || findDangerousKeyPath(raw)) return null;
+  const x = asNum(raw.x), y = asNum(raw.y);
+  if (!isShortStr(raw.id, 128) || x === null || y === null || Math.abs(x) > VTT_MAX_COORD || Math.abs(y) > VTT_MAX_COORD) return null;
+  if (typeof raw.color !== 'string' || !PING_COLOR_RE.test(raw.color) || !isShortStr(raw.actorName, 120) || !isValidIsoDateTime(raw.createdAt)) return null;
+  return { id: raw.id, x, y, color: raw.color, actorName: raw.actorName, createdAt: raw.createdAt };
+}
 
 function parseSceneRow(row: unknown): { ok: true; record: VttSceneRecord } | { ok: false; id: string; errors: string[] } {
   if (!isRecord(row) || findDangerousKeyPath(row)) return { ok: false, id: 'unknown', errors: ['Invalid or polluted scene row.'] };
@@ -30,6 +44,7 @@ function parseSceneRow(row: unknown): { ok: true; record: VttSceneRecord } | { o
     tokens: [],
     initiative: (c.initiative === undefined ? [] : c.initiative) as VttScene['initiative'],
     activeTurnIndex: (c.activeTurnIndex === undefined ? 0 : c.activeTurnIndex) as number,
+    ...(row.fog_of_war !== undefined && row.fog_of_war !== null ? { fogOfWar: row.fog_of_war as VttFogOfWarState } : {}),
   };
   const check = validateVttScene(candidate);
   return check.valid ? { ok: true, record: { id, campaignId, scene: candidate, isActive, updatedAt } } : { ok: false, id, errors: check.errors };
@@ -98,9 +113,41 @@ export function createVttService(injectedClient?: SupabaseClient | null) {
       if (!check.valid) return { ok: false, error: `Invalid VTT scene: ${check.errors[0] ?? 'validation failed'}` };
       const { data, error } = await client.from('vtt_scenes').upsert({
         id: scene.id, campaign_id: campaignId, name: scene.name.trim(), config: sceneToDbConfig(scene),
+        ...(scene.fogOfWar ? { fog_of_war: scene.fogOfWar } : {}),
         is_active: isActive, updated_at: new Date().toISOString(),
       }).select().single();
       return error ? { ok: false, error: error.message } : toSingleResult(parseSceneRow(data), 'Invalid scene response.');
+    },
+    async updateSceneFogOfWar(sceneId: string, fogOfWar: VttFogOfWarState): Promise<OnlineResult<VttSceneRecord>> {
+      if (!client) return OFFLINE;
+      const check = validateFogOfWar(fogOfWar);
+      if (!check.valid) return { ok: false, error: `Invalid fog of war: ${check.errors[0] ?? 'validation failed'}` };
+      const { data, error } = await client.from('vtt_scenes').update({ fog_of_war: fogOfWar, updated_at: new Date().toISOString() }).eq('id', sceneId).select().single();
+      return error ? { ok: false, error: error.message } : toSingleResult(parseSceneRow(data), 'Invalid scene response.');
+    },
+    async sendMapPing(campaignId: string, ping: VttPingEvent): Promise<OnlineResult<VttPingEvent>> {
+      if (!client) return OFFLINE;
+      const clean = parsePingEvent(ping);
+      if (!clean) return { ok: false, error: 'Invalid map ping.' };
+      const channel = client.channel(pingTopic(campaignId), PING_CHANNEL_OPTS);
+      try {
+        // Unsubscribed senders use explicit REST delivery instead of send()'s deprecated implicit fallback.
+        if (channel.state === 'joined') {
+          const status = await channel.send({ type: 'broadcast', event: 'ping', payload: clean });
+          return status === 'ok' ? { ok: true, data: clean } : { ok: false, error: `Map ping failed: ${status}` };
+        }
+        await channel.httpSend('ping', clean);
+        return { ok: true, data: clean };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : 'Map ping failed.' };
+      }
+    },
+    subscribeMapPings(campaignId: string, onPing: (ping: VttPingEvent) => void): OnlineResult<RealtimeSubscriptionHandle> {
+      if (!client) return OFFLINE;
+      const channel = client.channel(pingTopic(campaignId), PING_CHANNEL_OPTS)
+        .on('broadcast', { event: 'ping' }, (msg: { payload?: unknown }) => { const ping = parsePingEvent(msg.payload); if (ping) onPing(ping); })
+        .subscribe();
+      return { ok: true, data: { unsubscribe: async () => { await client.removeChannel(channel); } } };
     },
     async deleteScene(sceneId: string): Promise<OnlineResult<null>> {
       if (!client) return OFFLINE;

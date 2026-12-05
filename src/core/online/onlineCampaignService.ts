@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { CharacterSheetState, RollLogEntry } from '../sheetTypes.ts';
+import type { CharacterSheetState, RelationshipMapData, RollLogEntry } from '../sheetTypes.ts';
 import { findDangerousKeyPath, validateSheetPayload } from '../sheetValidation.ts';
 import { getSupabaseClient } from './supabaseClient.ts';
 import type {
@@ -59,6 +59,46 @@ function parseRollRow(row: unknown): CampaignRollRecord | null {
 }
 async function fetchLatestRevision(client: SupabaseClient, campaignId: string, sheetId: string): Promise<number | null> {
   const { data } = await client.from('campaign_sheets').select('revision').eq('campaign_id', campaignId).eq('sheet_id', sheetId).maybeSingle();
+  return isRecord(data) && typeof data.revision === 'number' ? data.revision : null;
+}
+
+export interface CampaignRelationshipMapRecord {
+  campaignId: string;
+  payload: RelationshipMapData;
+  revision: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+export type PushRelationshipMapResult =
+  | { ok: true; record: CampaignRelationshipMapRecord }
+  | { ok: false; conflict?: boolean; latestRevision?: number; error: string; offline?: boolean };
+
+/** Reuses the sheet-level relationshipMap validator (40 nodes, 80 edges, finite coords, length caps). */
+export function validateRelationshipMapPayload(raw: unknown): string[] {
+  if (!isRecord(raw)) return ['$.relationshipMap: esperado objeto.'];
+  const danger = findDangerousKeyPath(raw);
+  if (danger) return [`${danger}: chave proibida.`];
+  return validateSheetPayload({ relationshipMap: raw }).errors.filter((e) => e.startsWith('$.relationshipMap'));
+}
+
+function parseRelationshipMapRow(row: unknown): { ok: true; record: CampaignRelationshipMapRecord } | { ok: false; errors: string[] } {
+  if (!isRecord(row)) return { ok: false, errors: ['Invalid relationship map row.'] };
+  const campaignId = asStr(row.campaign_id), revision = asInt(row.revision), updatedAt = asStr(row.updated_at);
+  const rawBy = row.updated_by ?? null, updatedBy = rawBy === null ? null : asStr(rawBy);
+  if (!campaignId || revision === null || revision < 1 || !updatedAt || (rawBy !== null && updatedBy === null)) {
+    return { ok: false, errors: ['Malformed relationship map metadata.'] };
+  }
+  const errors = validateRelationshipMapPayload(row.payload);
+  return errors.length ? { ok: false, errors } : { ok: true, record: { campaignId, payload: row.payload as RelationshipMapData, revision, updatedBy, updatedAt } };
+}
+
+const toMapPushResult = (data: unknown): PushRelationshipMapResult => {
+  const parsed = parseRelationshipMapRow(data);
+  return parsed.ok ? { ok: true, record: parsed.record } : { ok: false, error: parsed.errors.join('; ') };
+};
+
+async function fetchLatestMapRevision(client: SupabaseClient, campaignId: string): Promise<number | null> {
+  const { data } = await client.from('campaign_relationship_maps').select('revision').eq('campaign_id', campaignId).maybeSingle();
   return isRecord(data) && typeof data.revision === 'number' ? data.revision : null;
 }
 export function createOnlineCampaignService(injectedClient?: SupabaseClient | null) {
@@ -190,6 +230,53 @@ export function createOnlineCampaignService(injectedClient?: SupabaseClient | nu
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'campaign_roll_logs', filter: `campaign_id=eq.${campaignId}` }, (msg) => {
           const record = parseRollRow(msg.new);
           if (record) handlers.onRollInsert?.(record);
+        })
+        .subscribe();
+      return { ok: true, data: { unsubscribe: async () => { await client.removeChannel(channel); } } };
+    },
+    async pullCampaignRelationshipMap(campaignId: string): Promise<OnlineResult<CampaignRelationshipMapRecord | null>> {
+      if (!client) return OFFLINE;
+      const { data, error } = await client.from('campaign_relationship_maps').select('*').eq('campaign_id', campaignId).maybeSingle();
+      if (error) return { ok: false, error: error.message };
+      if (!data) return { ok: true, data: null };
+      const parsed = parseRelationshipMapRow(data);
+      return parsed.ok ? { ok: true, data: parsed.record } : { ok: false, error: `Rejected remote relationship map: ${parsed.errors[0]}` };
+    },
+    async pushCampaignRelationshipMap(input: { campaignId: string; payload: RelationshipMapData; expectedRevision?: number }): Promise<PushRelationshipMapResult> {
+      if (!client) return OFFLINE;
+      const errors = validateRelationshipMapPayload(input.payload);
+      if (errors.length) return { ok: false, error: `Invalid relationship map: ${errors[0]}` };
+      if (input.expectedRevision !== undefined && (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1)) return { ok: false, error: 'Invalid expectedRevision.' };
+      const auth = await requireUserId();
+      if (!auth.ok) return auth;
+      if (input.expectedRevision === undefined) {
+        const { data, error } = await client.from('campaign_relationship_maps')
+          .insert({ campaign_id: input.campaignId, payload: input.payload, revision: 1, updated_by: auth.data }).select().single();
+        if (!error) return toMapPushResult(data);
+        if (error.code === '23505') return { ok: false, conflict: true, latestRevision: (await fetchLatestMapRevision(client, input.campaignId)) ?? 0, error: 'Revision conflict' };
+        return { ok: false, error: error.message };
+      }
+      const { data, error } = await client.from('campaign_relationship_maps')
+        .update({ payload: input.payload, revision: input.expectedRevision + 1, updated_by: auth.data, updated_at: new Date().toISOString() })
+        .eq('campaign_id', input.campaignId).eq('revision', input.expectedRevision).select().maybeSingle();
+      if (error) return { ok: false, error: error.message };
+      if (data) return toMapPushResult(data);
+      const latest = await fetchLatestMapRevision(client, input.campaignId);
+      if (latest === null) return { ok: false, error: 'Relationship map not found or access denied.' };
+      return latest === input.expectedRevision ? { ok: false, error: 'Permission denied updating relationship map.' } : { ok: false, conflict: true, latestRevision: latest, error: 'Revision conflict' };
+    },
+    subscribeToCampaignRelationshipMap(
+      campaignId: string,
+      onChange: (record: CampaignRelationshipMapRecord | null) => void,
+      onRejected?: (errors: string[]) => void,
+    ): OnlineResult<RealtimeSubscriptionHandle> {
+      if (!client) return OFFLINE;
+      const channel = client.channel(`campaign-map:${campaignId}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'campaign_relationship_maps', filter: `campaign_id=eq.${campaignId}` }, (msg) => {
+          if (msg.eventType === 'DELETE') { onChange(null); return; }
+          const parsed = parseRelationshipMapRow(msg.new);
+          if (parsed.ok) onChange(parsed.record);
+          else onRejected?.(parsed.errors);
         })
         .subscribe();
       return { ok: true, data: { unsubscribe: async () => { await client.removeChannel(channel); } } };

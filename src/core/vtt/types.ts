@@ -1,3 +1,5 @@
+import type { VttFogOfWarState } from './fogOfWar.ts';
+
 export interface VttPoint {
   x: number;
   y: number;
@@ -49,6 +51,17 @@ export interface VttScene extends VttGridConfig {
   tokens: VttToken[];
   initiative: VttInitiativeEntry[];
   activeTurnIndex: number;
+  fogOfWar?: VttFogOfWarState;
+}
+
+/** Ephemeral map ping sent over Realtime Broadcast (never persisted). */
+export interface VttPingEvent {
+  id: string;
+  x: number;
+  y: number;
+  color: string;
+  actorName: string;
+  createdAt: string;
 }
 
 export interface VttDistanceMeasurement {
