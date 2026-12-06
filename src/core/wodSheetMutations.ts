@@ -46,6 +46,7 @@ import {
   type TouchstoneEntry,
   type V5WillpowerState,
   type VirtuesState,
+  type WodPoolMacro,
   type WorkspaceState,
 } from './sheetTypes.ts';
 
@@ -1691,6 +1692,73 @@ export function migrateLegacyWodSheet(
   }
 
   return syncWillpowerToggleWithResource(nextSheet);
+}
+
+export const MAX_POOL_MACROS = 20;
+
+function sanitizePoolMacro(macro: WodPoolMacro): WodPoolMacro | null {
+  const id = typeof macro.id === 'string' ? macro.id.trim().slice(0, 64) : '';
+  const label = typeof macro.label === 'string' ? macro.label.trim().slice(0, 60) : '';
+  const primaryTraitId =
+    typeof macro.primaryTraitId === 'string' ? macro.primaryTraitId.trim().slice(0, 64) : '';
+  if (!id || !label || !primaryTraitId) return null;
+  const secondaryTraitId =
+    typeof macro.secondaryTraitId === 'string' && macro.secondaryTraitId.trim().length > 0
+      ? macro.secondaryTraitId.trim().slice(0, 64)
+      : undefined;
+  const modifier =
+    typeof macro.modifier === 'number' && Number.isFinite(macro.modifier)
+      ? Math.max(-20, Math.min(20, Math.round(macro.modifier)))
+      : undefined;
+  const difficulty =
+    typeof macro.difficulty === 'number' && Number.isFinite(macro.difficulty)
+      ? Math.max(1, Math.min(10, Math.round(macro.difficulty)))
+      : undefined;
+  return {
+    id,
+    label,
+    primaryTraitId,
+    ...(secondaryTraitId !== undefined ? { secondaryTraitId } : {}),
+    ...(modifier !== undefined ? { modifier } : {}),
+    ...(difficulty !== undefined ? { difficulty } : {}),
+    ...(typeof macro.specialty === 'boolean' ? { specialty: macro.specialty } : {}),
+  };
+}
+
+export function addPoolMacro(sheet: CharacterSheetState, macro: WodPoolMacro): CharacterSheetState {
+  const existing = Array.isArray(sheet.poolMacros) ? sheet.poolMacros : [];
+  if (existing.length >= MAX_POOL_MACROS) return sheet;
+  const sanitized = sanitizePoolMacro(macro);
+  if (!sanitized || existing.some((m) => m.id === sanitized.id)) return sheet;
+  return touchSheetMetadata({
+    ...sheet,
+    poolMacros: [...existing, sanitized],
+  });
+}
+
+export function updatePoolMacro(
+  sheet: CharacterSheetState,
+  id: string,
+  patch: Partial<Omit<WodPoolMacro, 'id'>>,
+): CharacterSheetState {
+  const existing = Array.isArray(sheet.poolMacros) ? sheet.poolMacros : [];
+  const idx = existing.findIndex((m) => m.id === id);
+  if (idx === -1) return sheet;
+  const sanitized = sanitizePoolMacro({ ...existing[idx], ...patch, id: existing[idx].id });
+  if (!sanitized) return sheet;
+  return touchSheetMetadata({
+    ...sheet,
+    poolMacros: existing.map((m, i) => (i === idx ? sanitized : m)),
+  });
+}
+
+export function removePoolMacro(sheet: CharacterSheetState, id: string): CharacterSheetState {
+  const existing = Array.isArray(sheet.poolMacros) ? sheet.poolMacros : [];
+  if (!existing.some((m) => m.id === id)) return sheet;
+  return touchSheetMetadata({
+    ...sheet,
+    poolMacros: existing.filter((m) => m.id !== id),
+  });
 }
 
 export function migrateWorkspaceSheets(
