@@ -5,6 +5,7 @@ import {
   addFieldToCard,
   addHaven,
   addMeritFlaw,
+  addPoolMacro,
   addRepeatableRow,
   addTouchstone,
   adjustHealthDamage,
@@ -34,6 +35,7 @@ import {
   removeFieldFromCard,
   removeHaven,
   removeMeritFlaw,
+  removePoolMacro,
   removeRepeatableRow,
   removeTouchstone,
   resolveRulePreset,
@@ -54,8 +56,11 @@ import {
   updateRepeatableRow,
   updateSheetVirtue,
   updateTouchstone,
+  type WodPoolMacro,
   WorkspaceState,
 } from './core/sheetModel';
+import { applyEndOfSession, type EndOfSessionOptions } from './core/wodSessionEnd';
+import { playDiceClatter } from './core/diceAudio';
 import { applyConfirmedRevision, resolveKeepImportSheetId, useRoomSync } from './hooks/useRoomSync';
 import { useCampaignSync } from './hooks/useCampaignSync';
 import { getV5BloodSurgeBonus } from './core/formula';
@@ -119,6 +124,9 @@ const RollDiceChips = lazy(() =>
   import('./components/RollLogSidebar').then((m) => ({ default: m.RollDiceChips })),
 );
 const WodRelationshipMapView = lazy(() => import('./components/wod/WodRelationshipMapView'));
+const WodEndSessionModal = lazy(() =>
+  import('./components/wod/WodEndSessionModal').then((m) => ({ default: m.WodEndSessionModal })),
+);
 const OnlineLobbyView = lazy(() => import('./components/online/OnlineLobbyView'));
 const VttBoardView = lazy(() => import('./components/vtt/VttBoardView'));
 
@@ -314,6 +322,7 @@ function HydratedAppWorkspace({
   );
   const [activeTab, setActiveTab] = useState<TabId>('geral');
   const [showRelationshipMap, setShowRelationshipMap] = useState(false);
+  const [endSessionOpen, setEndSessionOpen] = useState(false);
   const [mode, setMode] = useState<AppMode>('jogo');
   const [searchQuery, setSearchQuery] = useState('');
   const [modalMode, setModalMode] = useState<'new' | 'open' | 'save' | null>(null);
@@ -593,6 +602,9 @@ function HydratedAppWorkspace({
   const isOfficialWod =
     systemAdapter.capabilities.supportsStructuredDossier &&
     isOfficialVampireSheet(activeSystemId, rulePreset);
+  useEffect(() => {
+    if (!isOfficialWod) setEndSessionOpen(false);
+  }, [isOfficialWod]);
   const visibleCards = useMemo(
     () =>
       sheet.cards.filter(
@@ -1263,6 +1275,52 @@ function HydratedAppWorkspace({
       buyCatalogDisciplineWithXp(prev, discIdOrName, ts, id, language),
     );
 
+  const handleAddPoolMacro = (macro: WodPoolMacro) => {
+    setSheet((prev) => addPoolMacro(prev, macro));
+  };
+
+  const handleRemovePoolMacro = (macroId: string) => {
+    setSheet((prev) => removePoolMacro(prev, macroId));
+  };
+
+  const handleConfirmEndSession = (options: EndOfSessionOptions) => {
+    const res = applyEndOfSession(sheet, {
+      ...options,
+      timestamp: nowTimeString(),
+      entryId: `xp_eos_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    });
+    let nextSheet = res.sheet;
+    if (res.remorseResult) {
+      const r = res.remorseResult;
+      const breakdown = r.passed
+        ? t.t('sidebar.roll.remorsePassBreakdown', { pool: r.pool, dice: r.dice.join(', '), successes: r.successes, humanity: r.nextHumanity })
+        : t.t('sidebar.roll.remorseFailBreakdown', { pool: r.pool, dice: r.dice.join(', '), successes: r.successes, prev: r.previousHumanity, next: r.nextHumanity });
+      const entry: RollLogEntry = {
+        id: `log_remorse_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowTimeString(),
+        label: t.t('sidebar.roll.remorseLogLabel'),
+        total: r.successes,
+        formula: `${r.pool}d10 (${t.t('sidebar.roll.remorseBadge')})`,
+        breakdown,
+        rolls: r.dice,
+        difficulty: 6,
+        outcome: r.passed ? 'success' : 'failure',
+        isPoolRoll: true,
+        rulePreset: 'vampire-v5',
+        hungerDice: 0,
+        isRemorseCheck: true,
+        humanityLost: !r.passed,
+      };
+      playDiceClatter({ diceCount: r.dice.length || 1, isCritical: false, isFumble: !r.passed });
+      showMobileToastWithTimeout(entry);
+      nextSheet = { ...nextSheet, rollLogs: [entry, ...nextSheet.rollLogs].slice(0, 30) };
+      campaignSync.publishRoll(entry);
+    }
+    setSheet(() => nextSheet);
+    setEndSessionOpen(false);
+    triggerFlash(t.t('wod.endSession.appliedFlash', { xp: res.xpAwarded, wp: res.willpowerHealed }));
+  };
+
   const handleBuyCatalogAdvantage = (
     advIdOrName: string,
     customCost?: number,
@@ -1479,18 +1537,21 @@ function HydratedAppWorkspace({
           setMobileSidebarOpen(false);
           setHomeRulesOpen(false);
           setShowRelationshipMap(false);
+          setEndSessionOpen(false);
           setActiveView('home');
         }}
         onGoOnline={() => {
           setMobileSidebarOpen(false);
           setHomeRulesOpen(false);
           setShowRelationshipMap(false);
+          setEndSessionOpen(false);
           setActiveView('online');
         }}
         onGoVtt={() => {
           setMobileSidebarOpen(false);
           setHomeRulesOpen(false);
           setShowRelationshipMap(false);
+          setEndSessionOpen(false);
           setActiveView('vtt');
         }}
         onChangeSystemCode={(systemCode) => setSheet((prev) => ({ ...prev, systemCode }))}
@@ -1889,6 +1950,9 @@ function HydratedAppWorkspace({
             onWillpowerReroll={handleConfirmWillpowerReroll}
             onCancelReroll={handleCancelWillpowerReroll}
             onRollComposedPool={handleComposedPoolRoll}
+            onAddPoolMacro={handleAddPoolMacro}
+            onRemovePoolMacro={handleRemovePoolMacro}
+            onOpenEndSession={isOfficialWod ? () => setEndSessionOpen(true) : undefined}
             requestedTab={mobileSidebarTab}
             requestedTabSeq={mobileSidebarTabSeq}
             isMobileOpen={mobileSidebarOpen}
@@ -2453,6 +2517,17 @@ function HydratedAppWorkspace({
           setCustomTemplates((prev) => prev.filter((item) => item.id !== templateId));
         }}
       />
+      {isOfficialWod && endSessionOpen && (
+        <Suspense fallback={null}>
+          <WodEndSessionModal
+            isOpen={endSessionOpen}
+            sheet={sheet}
+            t={t.t}
+            onClose={() => setEndSessionOpen(false)}
+            onConfirm={handleConfirmEndSession}
+          />
+        </Suspense>
+      )}
       <PwaUpdateBanner language={language} />
     </div>
   );

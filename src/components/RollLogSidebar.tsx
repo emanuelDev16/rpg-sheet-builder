@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Trash2, X } from 'lucide-react';
-import { CharacterSheetState, RollLogEntry, RulePreset, SystemId } from '../core/sheetModel';
+import { Moon, Trash2, X } from 'lucide-react';
+import { CharacterSheetState, RollLogEntry, RulePreset, SystemId, type WodPoolMacro } from '../core/sheetModel';
 import { AppLanguage, AppTranslations } from '../core/i18n';
 import { localizeFieldRollLabel } from '../core/presetI18n';
 import { isOfficialVampireSheet } from '../core/wodSkillsCatalog';
@@ -32,6 +32,9 @@ interface RollLogSidebarProps {
   onWillpowerReroll?: (logId: string, indices: number[]) => void;
   onCancelReroll?: () => void;
   onRollComposedPool?: (request: WodComposedRollRequest) => void;
+  onAddPoolMacro?: (macro: WodPoolMacro) => void;
+  onRemovePoolMacro?: (macroId: string) => void;
+  onOpenEndSession?: () => void;
   onQuickRoll: (expression: string) => void;
   onClearLogs: () => void;
   requestedTab?: SidebarTab;
@@ -290,6 +293,9 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
   onWillpowerReroll,
   onCancelReroll,
   onRollComposedPool,
+  onAddPoolMacro,
+  onRemovePoolMacro,
+  onOpenEndSession,
   onQuickRoll,
   onClearLogs,
   requestedTab,
@@ -410,20 +416,38 @@ export const RollLogSidebar: React.FC<RollLogSidebarProps> = ({
       ) : (
         <>
           {sheet && isOfficialVampireSheet(systemId, rulePreset) && onRollComposedPool && (
-            <WodPoolComposer
-              sheet={sheet}
-              rulePreset={rulePreset}
-              language={language}
-              woundPenalty={woundPenalty}
-              isWillpowerImpaired={isWillpowerImpaired}
-              bloodPotency={bloodPotency}
-              bloodSurge={bloodSurge}
-              bloodSurgeBonus={bloodSurgeBonus}
-              currentWillpower={currentWillpower}
-              currentHunger={currentHunger}
-              t={t}
-              onRollComposedPool={onRollComposedPool}
-            />
+            <>
+              <WodPoolComposer
+                sheet={sheet}
+                rulePreset={rulePreset}
+                language={language}
+                woundPenalty={woundPenalty}
+                isWillpowerImpaired={isWillpowerImpaired}
+                bloodPotency={bloodPotency}
+                bloodSurge={bloodSurge}
+                bloodSurgeBonus={bloodSurgeBonus}
+                currentWillpower={currentWillpower}
+                currentHunger={currentHunger}
+                t={t}
+                onRollComposedPool={onRollComposedPool}
+                onAddMacro={onAddPoolMacro}
+                onRemoveMacro={onRemovePoolMacro}
+              />
+              {onOpenEndSession && (
+                <div className="px-3 py-1.5 bg-[var(--bg-strip)] border-b-[length:var(--border-width)] border-[var(--border-color)] flex justify-end shrink-0">
+                  <button
+                    type="button"
+                    data-testid="wod-end-session-btn"
+                    aria-label={t.t('wod.endSession.triggerAria')}
+                    onClick={onOpenEndSession}
+                    className="wod-end-session-trigger min-h-[36px] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Moon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t.t('wod.endSession.triggerBtn')}</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {isOnlineCampaignActive && (

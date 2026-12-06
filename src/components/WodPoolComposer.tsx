@@ -1,8 +1,8 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
-import { ArrowUpDown, ChevronDown, Dices, Minus, Plus, RotateCcw } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ArrowUpDown, BookmarkPlus, ChevronDown, Dices, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { AppLanguage, AppTranslations } from '../core/i18n';
 import { localizeFieldLabel } from '../core/presetI18n';
-import { CharacterSheetState } from '../core/sheetModel';
+import { CharacterSheetState, MAX_POOL_MACROS, type WodPoolMacro } from '../core/sheetModel';
 import {
   computeWodComposedPool,
   extractWodRollableTraits,
@@ -25,6 +25,8 @@ export interface WodPoolComposerProps {
   currentHunger?: number;
   t: AppTranslations['sidebar'];
   onRollComposedPool: (request: WodComposedRollRequest) => void;
+  onAddMacro?: (macro: WodPoolMacro) => void;
+  onRemoveMacro?: (macroId: string) => void;
 }
 
 const PRIMARY_GROUP_ORDER: readonly WodTraitGroup[] = [
@@ -54,6 +56,8 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
   currentHunger = 0,
   t,
   onRollComposedPool,
+  onAddMacro,
+  onRemoveMacro,
 }) => {
   const isV5 = rulePreset === 'vampire-v5';
   const minDiff = isV5 ? 1 : 2;
@@ -95,6 +99,9 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
   const [useWillpower, setUseWillpower] = useState<boolean>(false);
   const [bloodSurgeActive, setBloodSurgeActive] = useState<boolean>(Boolean(bloodSurge));
   const [applyPowerBonus, setApplyPowerBonus] = useState<boolean>(true);
+  const [isSavingMacro, setIsSavingMacro] = useState<boolean>(false);
+  const [macroDraft, setMacroDraft] = useState<string>('');
+  const skipNextAutoSpecialtyRef = useRef<boolean>(false);
 
   // Keep selected trait IDs valid when switching sheets or removing fields
   useEffect(() => {
@@ -159,6 +166,10 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
 
   useEffect(() => {
     if (!isV5) {
+      if (skipNextAutoSpecialtyRef.current) {
+        skipNextAutoSpecialtyRef.current = false;
+        return;
+      }
       setSpecialty(suggestedSpecialty);
     }
   }, [isV5, primaryTrait?.id, secondaryTrait?.id, suggestedSpecialty]);
@@ -171,6 +182,15 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
     const clamped = Math.max(minDiff, Math.min(10, Math.round(nextVal)));
     setDifficulty(clamped);
     setDiffDraft(String(clamped));
+  };
+
+  const poolLabels = {
+    diffTn: t.t('poolComposer.diffShortV20'),
+    diffMeta: t.t('poolComposer.diffShortV5'),
+    hungerWord: t.t('poolComposer.hungerWord'),
+    specTag: t.t('cards.pool.specShort'),
+    wpTag: t.t('cards.pool.wpBadge'),
+    powerTag: t.t('poolComposer.powerBonusTag'),
   };
 
   const breakdown = computeWodComposedPool({
@@ -190,15 +210,96 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
     specialty,
     useWillpower,
     willpowerAvailable: currentWillpower,
-    labels: {
-      diffTn: t.t('poolComposer.diffShortV20'),
-      diffMeta: t.t('poolComposer.diffShortV5'),
-      hungerWord: t.t('poolComposer.hungerWord'),
-      specTag: t.t('cards.pool.specShort'),
-      wpTag: t.t('cards.pool.wpBadge'),
-      powerTag: t.t('poolComposer.powerBonusTag'),
-    },
+    labels: poolLabels,
   });
+
+  const savedMacros = Array.isArray(sheet.poolMacros) ? sheet.poolMacros : [];
+  const atMacroCap = savedMacros.length >= MAX_POOL_MACROS;
+
+  const dispatchComposedRoll = (bd: typeof breakdown) => {
+    if (!bd.canRoll) return;
+    onRollComposedPool({
+      label: bd.displayLabel,
+      formulaSummary: bd.formulaSummary,
+      rulePreset,
+      basePool: bd.primaryValue + bd.secondaryValue + bd.powerBonusDiceApplied,
+      modifier: bd.modifier,
+      difficulty: bd.difficulty,
+      woundPenalty: bd.appliedWoundPenalty,
+      ignoreWoundPenalty,
+      specialty: bd.specialty,
+      useWillpower: bd.useWillpower,
+      bloodSurge: bd.bloodSurgeApplied,
+      bloodSurgeBonus,
+      powerBonusDice: bd.powerBonusDiceApplied,
+    });
+    setUseWillpower(false);
+    setBloodSurgeActive(false);
+  };
+
+  const applyMacro = (macro: WodPoolMacro, rollImmediately: boolean) => {
+    const nextPrimary = traits.all.find((item) => item.id === macro.primaryTraitId) ?? traits.attributes[0] ?? traits.all[0] ?? null;
+    const nextSecondary = macro.secondaryTraitId ? (traits.all.find((item) => item.id === macro.secondaryTraitId) ?? null) : null;
+    const nextMod = Math.max(-10, Math.min(10, Math.round(macro.modifier ?? 0)));
+    const nextDiff = Math.max(minDiff, Math.min(10, Math.round(macro.difficulty ?? defaultDiff)));
+    const nextSpec = !isV5 && typeof macro.specialty === 'boolean' ? macro.specialty : false;
+    const traitsChanged =
+      (nextPrimary?.id ?? '') !== (primaryTrait?.id ?? '') ||
+      (nextSecondary?.id ?? '') !== (secondaryTrait?.id ?? '');
+    if (!isV5 && typeof macro.specialty === 'boolean' && traitsChanged) {
+      skipNextAutoSpecialtyRef.current = true;
+    }
+    setPrimaryId(nextPrimary?.id ?? '');
+    setSecondaryId(nextSecondary?.id ?? '');
+    setModifier(nextMod);
+    commitDifficulty(nextDiff);
+    setSpecialty(nextSpec);
+    if (!rollImmediately || !nextPrimary) return;
+    dispatchComposedRoll(computeWodComposedPool({
+      rulePreset,
+      primaryTrait: nextPrimary,
+      secondaryTrait: nextSecondary,
+      modifier: nextMod,
+      woundPenalty,
+      isWillpowerImpaired,
+      ignoreWoundPenalty,
+      bloodSurgeActive: isV5 && bloodSurgeActive,
+      bloodSurgeBonus,
+      bloodPotency,
+      applyPowerBonus,
+      hunger: currentHunger,
+      difficulty: nextDiff,
+      specialty: nextSpec,
+      useWillpower,
+      willpowerAvailable: currentWillpower,
+      labels: poolLabels,
+    }));
+  };
+
+  const handleOpenSaveMacro = () => {
+    if (atMacroCap || !onAddMacro) return;
+    const defaultLabel = secondaryTrait
+      ? `${primaryTrait?.label ?? ''} + ${secondaryTrait.label}`
+      : (primaryTrait?.label ?? '');
+    setMacroDraft(defaultLabel.trim().slice(0, 60));
+    setIsSavingMacro(true);
+  };
+
+  const handleConfirmSaveMacro = () => {
+    const cleanLabel = macroDraft.trim().slice(0, 60);
+    if (!cleanLabel || !primaryTrait || !onAddMacro || atMacroCap) return;
+    onAddMacro({
+      id: `macro_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: cleanLabel,
+      primaryTraitId: primaryTrait.id,
+      ...(secondaryTrait ? { secondaryTraitId: secondaryTrait.id } : {}),
+      modifier,
+      difficulty,
+      ...(!isV5 ? { specialty } : {}),
+    });
+    setIsSavingMacro(false);
+    setMacroDraft('');
+  };
 
   const groupLabels: Record<WodTraitGroup, string> = {
     attributes: t.t('poolComposer.group.attributes'),
@@ -228,24 +329,7 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!breakdown.canRoll) return;
-    onRollComposedPool({
-      label: breakdown.displayLabel,
-      formulaSummary: breakdown.formulaSummary,
-      rulePreset,
-      basePool: breakdown.primaryValue + breakdown.secondaryValue + breakdown.powerBonusDiceApplied,
-      modifier: breakdown.modifier,
-      difficulty: breakdown.difficulty,
-      woundPenalty: breakdown.appliedWoundPenalty,
-      ignoreWoundPenalty,
-      specialty: breakdown.specialty,
-      useWillpower: breakdown.useWillpower,
-      bloodSurge: breakdown.bloodSurgeApplied,
-      bloodSurgeBonus,
-      powerBonusDice: breakdown.powerBonusDiceApplied,
-    });
-    setUseWillpower(false);
-    setBloodSurgeActive(false);
+    dispatchComposedRoll(breakdown);
   };
 
   const renderOptGroups = (order: readonly WodTraitGroup[]) =>
@@ -371,6 +455,103 @@ export const WodPoolComposer: React.FC<WodPoolComposerProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Favorite Pool Macros */}
+          {(onAddMacro || savedMacros.length > 0) && (
+            <div data-testid="wod-macro-bar" className="wod-macro-bar flex flex-col gap-1.5 pt-1 border-t border-[var(--border-subtle)]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono-tech text-[10px] font-bold uppercase text-[var(--ink-secondary)] truncate">
+                  {t.t('wod.macro.sectionLabel')} ({savedMacros.length}/{MAX_POOL_MACROS})
+                </span>
+                {onAddMacro && !isSavingMacro && (
+                  <button
+                    type="button"
+                    data-testid="wod-macro-save-toggle"
+                    aria-disabled={atMacroCap}
+                    title={atMacroCap ? t.t('wod.macro.capReached') : undefined}
+                    onClick={handleOpenSaveMacro}
+                    className="wod-macro-btn min-h-[36px] px-2 py-0.5 text-[10px] font-extrabold uppercase inline-flex items-center gap-1 cursor-pointer aria-[disabled=true]:opacity-45 aria-[disabled=true]:cursor-not-allowed"
+                  >
+                    <BookmarkPlus className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>{t.t('wod.macro.saveBtn')}</span>
+                  </button>
+                )}
+              </div>
+
+              {isSavingMacro && (
+                <div className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    maxLength={60}
+                    data-testid="wod-macro-label-input"
+                    aria-label={t.t('wod.macro.labelInputAria')}
+                    placeholder={t.t('wod.macro.labelPlaceholder')}
+                    value={macroDraft}
+                    onChange={(e) => setMacroDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.key === 'Enter') { e.preventDefault(); handleConfirmSaveMacro(); }
+                      if (e.key === 'Escape') { e.preventDefault(); setIsSavingMacro(false); }
+                    }}
+                    className="cyber-input wod-macro-input mobile-touch-input flex-1 min-w-0 min-h-[36px] px-2 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    data-testid="wod-macro-save-confirm"
+                    onClick={handleConfirmSaveMacro}
+                    className="wod-macro-btn min-h-[36px] px-2 text-[10px] font-extrabold uppercase cursor-pointer"
+                  >
+                    {t.t('wod.macro.confirmSaveBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsSavingMacro(false)}
+                    className="cyber-btn-outline min-h-[36px] px-2 text-[10px] font-bold uppercase cursor-pointer"
+                  >
+                    {t.t('wod.macro.cancelSaveBtn')}
+                  </button>
+                </div>
+              )}
+
+              {savedMacros.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {savedMacros.map((macro) => (
+                    <div key={macro.id} className="wod-macro-chip inline-flex items-center max-w-full">
+                      <button
+                        type="button"
+                        data-testid={`wod-macro-chip-${macro.id}`}
+                        aria-label={t.t('wod.macro.loadAria', { label: macro.label })}
+                        onClick={() => applyMacro(macro, false)}
+                        className="min-h-[36px] px-2 py-0.5 text-[10px] font-bold uppercase truncate cursor-pointer"
+                      >
+                        {macro.label}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`wod-macro-roll-${macro.id}`}
+                        aria-label={t.t('wod.macro.rollAria', { label: macro.label })}
+                        onClick={() => applyMacro(macro, true)}
+                        className="wod-macro-chip-action min-h-[36px] min-w-[28px] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Dices className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                      {onRemoveMacro && (
+                        <button
+                          type="button"
+                          data-testid={`wod-macro-delete-${macro.id}`}
+                          aria-label={t.t('wod.macro.deleteAria', { label: macro.label })}
+                          onClick={() => onRemoveMacro(macro.id)}
+                          className="wod-macro-chip-action min-h-[36px] min-w-[28px] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Modifier + Difficulty steppers */}
           <div className="grid grid-cols-2 gap-2">
