@@ -63,7 +63,10 @@ import { applyEndOfSession, type EndOfSessionOptions } from './core/wodSessionEn
 import { playDiceClatter } from './core/diceAudio';
 import { applyConfirmedRevision, resolveKeepImportSheetId, useRoomSync } from './hooks/useRoomSync';
 import { useCampaignSync } from './hooks/useCampaignSync';
-import { getV5BloodSurgeBonus } from './core/formula';
+import { isOnlineConfigured } from './core/online/supabaseClient';
+import { getV5BloodSurgeBonus, rollDiceExpression } from './core/formula';
+import type { StorytellerNpc } from './core/storytellerNpcs';
+import type { NpcPoolKind } from './components/storyteller/NpcStatblockCard';
 import { normalizeDnd5eState } from './core/dnd5eRules';
 import { normalizeCyberpunkState } from './core/cyberpunkRules';
 import { getSystemAdapter } from './core/systems/registry';
@@ -129,6 +132,7 @@ const WodEndSessionModal = lazy(() =>
 );
 const OnlineLobbyView = lazy(() => import('./components/online/OnlineLobbyView'));
 const VttBoardView = lazy(() => import('./components/vtt/VttBoardView'));
+const StorytellerNpcView = lazy(() => import('./components/storyteller/StorytellerNpcView'));
 
 function LazySectionFallback({ label }: { label: string }) {
   return (
@@ -312,7 +316,7 @@ function HydratedAppWorkspace({
 }: HydratedAppWorkspaceProps) {
   const hydrated = use(hydrationResource.promise);
   const [workspace, setWorkspace] = useState<WorkspaceState>(hydrated.workspace);
-  const [activeView, setActiveView] = useState<'home' | 'sheet' | 'online' | 'vtt'>('home');
+  const [activeView, setActiveView] = useState<'home' | 'sheet' | 'online' | 'vtt' | 'storyteller'>('home');
   const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null);
   const [homeRulesOpen, setHomeRulesOpen] = useState(false);
   const homeRulesDrawerRef = useRef<HTMLElement>(null);
@@ -1321,6 +1325,83 @@ function HydratedAppWorkspace({
     triggerFlash(t.t('wod.endSession.appliedFlash', { xp: res.xpAwarded, wp: res.willpowerHealed }));
   };
 
+  const handleNpcRoll = (npc: StorytellerNpc, kind: NpcPoolKind) => {
+    const pool = kind === 'physical' ? npc.physicalPool : kind === 'social' ? npc.socialPool : npc.mentalPool;
+    const poolLabelKey =
+      kind === 'physical'
+        ? 'storyteller.npc.rollPhysical'
+        : kind === 'social'
+          ? 'storyteller.npc.rollSocial'
+          : 'storyteller.npc.rollMental';
+    const poolLabel = t.t(poolLabelKey, { pool });
+    const res = rollDiceExpression(`${pool}d10`, {}, Math.random, {
+      difficulty: npc.difficulty,
+      rulePreset: 'vampire-v5',
+      hungerDice: 0,
+    });
+    const entry: RollLogEntry = {
+      id: `log_npc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: nowTimeString(),
+      label: `${npc.name} · ${poolLabel}`.slice(0, 120),
+      total: res.total,
+      formula: res.resolvedExpression,
+      breakdown: res.breakdown,
+      rolls: res.rolls,
+      difficulty: res.difficulty,
+      outcome: res.outcome,
+      status: res.status,
+      margin: res.margin,
+      isCritical: res.isCritical,
+      isFumble: res.isFumble,
+      isPoolRoll: true,
+      rulePreset: 'vampire-v5',
+      hungerDice: 0,
+      critPairsCount: res.critPairsCount,
+    };
+    playDiceClatter({ diceCount: res.rolls.length || 1, isCritical: Boolean(res.isCritical), isFumble: Boolean(res.isFumble) });
+    showMobileToastWithTimeout(entry);
+    setSheet((prev) => ({ ...prev, rollLogs: [entry, ...prev.rollLogs].slice(0, 30) }));
+    campaignSync.publishRoll(entry);
+    triggerFlash(t.t('storyteller.npc.rolledFlash', { name: npc.name, pool: poolLabel, total: res.total }));
+    return { total: res.total, rolls: res.rolls };
+  };
+
+  const handleSendNpcToVtt = async (npc: StorytellerNpc): Promise<boolean> => {
+    try {
+      const [{ npcToVttToken }, { loadLocalVttScene, makeVttUuid, saveLocalVttScene }, { addToken, createVttScene }] =
+        await Promise.all([
+          import('./core/storytellerNpcs'),
+          import('./core/vtt/vttLocalStore'),
+          import('./core/vtt/vttSceneModel'),
+        ]);
+      const currentScene = (await loadLocalVttScene()) ?? createVttScene();
+      const idx = currentScene.tokens.length;
+      const coords = {
+        x: currentScene.gridSize * (2 + (idx % 6)),
+        y: currentScene.gridSize * (2 + Math.floor(idx / 6)),
+      };
+      const token = npcToVttToken(npc, coords);
+      const nextScene = addToken(currentScene, token);
+      const localAdded = nextScene.tokens.some((tok) => tok.id === token.id);
+      const localSaved = localAdded && (await saveLocalVttScene(nextScene));
+      let ok = localSaved;
+      if (localSaved && activeCampaignId && isOnlineConfigured() && campaignSync.campaignRole === 'gm') {
+        const { createVttService } = await import('./core/vtt/vttService');
+        const vttSvc = createVttService();
+        const scenesRes = await vttSvc.listScenes(activeCampaignId);
+        const targetScene = scenesRes.ok ? (scenesRes.data.find((s) => s.isActive) ?? scenesRes.data[0]) : undefined;
+        const remoteToken = npcToVttToken(npc, coords, { tokenId: makeVttUuid() });
+        const upsertRes = targetScene ? await vttSvc.upsertToken(activeCampaignId, targetScene.id, remoteToken) : { ok: false };
+        ok = Boolean(localSaved && upsertRes.ok);
+      }
+      triggerFlash(t.t(ok ? 'storyteller.npc.sentVttFlash' : 'storyteller.npc.sentVttError', { name: npc.name }));
+      return ok;
+    } catch {
+      triggerFlash(t.t('storyteller.npc.sentVttError', { name: npc.name }));
+      return false;
+    }
+  };
+
   const handleBuyCatalogAdvantage = (
     advIdOrName: string,
     customCost?: number,
@@ -1554,6 +1635,13 @@ function HydratedAppWorkspace({
           setEndSessionOpen(false);
           setActiveView('vtt');
         }}
+        onGoStoryteller={() => {
+          setMobileSidebarOpen(false);
+          setHomeRulesOpen(false);
+          setShowRelationshipMap(false);
+          setEndSessionOpen(false);
+          setActiveView('storyteller');
+        }}
         onChangeSystemCode={(systemCode) => setSheet((prev) => ({ ...prev, systemCode }))}
         onSwitchSystem={handleSwitchSystem}
         onChangeLanguage={onChangeLanguage}
@@ -1693,6 +1781,15 @@ function HydratedAppWorkspace({
             campaignRole={campaignSync.campaignRole}
             onBackToSheet={() => setActiveView('sheet')}
             onFlash={triggerFlash}
+          />
+        </Suspense>
+      ) : activeView === 'storyteller' ? (
+        <Suspense fallback={<LazySectionFallback label={t.t('storyteller.loading')} />}>
+          <StorytellerNpcView
+            t={t.t}
+            onBackToSheet={() => setActiveView('sheet')}
+            onNpcRoll={handleNpcRoll}
+            onSendNpcToVtt={handleSendNpcToVtt}
           />
         </Suspense>
       ) : (
