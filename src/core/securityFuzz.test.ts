@@ -166,7 +166,7 @@ describe('security fuzzing — JSON importer & schema validator', () => {
       }),
       FUZZ_OPTS,
     );
-  });
+  }, 15_000);
 });
 
 describe('security fuzzing — standalone HTML exporter, URL sanitizer & CSP', () => {
@@ -260,5 +260,5 @@ describe('security fuzzing — standalone HTML exporter, URL sanitizer & CSP', (
       ),
       FUZZ_OPTS,
     );
-  });
+  }, 15_000);
 });

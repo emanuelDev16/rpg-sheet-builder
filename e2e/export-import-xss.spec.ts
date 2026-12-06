@@ -95,7 +95,7 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
     await page.getByRole('button', { name: 'PLAY MODE' }).click();
     await expect(page.getByText('E2E MUTATED BEFORE IMPORT', { exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'OPEN' }).click();
+    await page.getByRole('button', { name: 'OPEN', exact: true }).click();
 
     await page.locator('input[type="file"][accept*="json"]').setInputFiles(jsonPath);
 

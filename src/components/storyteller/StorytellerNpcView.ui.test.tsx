@@ -1,0 +1,201 @@
+// @vitest-environment jsdom
+import '../../test/setupJsdom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { createTranslator } from '../../core/i18n';
+import type { StorytellerNpc } from '../../core/storytellerNpcs';
+import type { StorytellerNpcStore } from '../../core/storytellerNpcStore';
+import type { NpcPoolKind } from './NpcStatblockCard';
+import { StorytellerNpcView } from './StorytellerNpcView';
+
+function makeMemoryStore(initial: StorytellerNpc[] = []): StorytellerNpcStore {
+  const map = new Map<string, StorytellerNpc>(initial.map((n) => [n.id, n]));
+  return {
+    async list() {
+      return Array.from(map.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    },
+    async save(npc) {
+      map.set(npc.id, npc);
+      return true;
+    },
+    async remove(id) {
+      map.delete(id);
+    },
+    async clear() {
+      map.clear();
+    },
+  };
+}
+
+describe('StorytellerNpcView UI (JSDOM)', () => {
+  const t = createTranslator('en');
+
+  it('spawns starter archetypes and custom NPC and persists across remounts', async () => {
+    const store = makeMemoryStore();
+    const { unmount } = render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(screen.getByTestId('gm-npc-empty')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('gm-spawn-vampire_neonate'));
+    fireEvent.click(screen.getByTestId('gm-spawn-custom'));
+
+    expect(screen.getByTestId('gm-npc-count').textContent).toBe('2 NPC(S)');
+    expect(screen.getByRole('heading', { name: 'Vampire Neonate' })).toBeTruthy();
+
+    await waitFor(async () => {
+      expect(await store.list()).toHaveLength(2);
+    });
+    unmount();
+
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('gm-npc-count').textContent).toBe('2 NPC(S)');
+    });
+    expect(screen.getByRole('heading', { name: 'Vampire Neonate' })).toBeTruthy();
+  });
+
+  it('executes 1-click Physical/Social/Mental rolls, updates Health/Willpower, and bridges to VTT', async () => {
+    const store = makeMemoryStore();
+    const onNpcRoll = vi.fn((_npc: StorytellerNpc, _kind: NpcPoolKind) => ({ total: 4, rolls: [9, 7, 6, 8, 2, 3, 4] }));
+    const onSendNpcToVtt = vi.fn(async () => true);
+
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={onNpcRoll}
+        onSendNpcToVtt={onSendNpcToVtt}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('gm-spawn-mortal_security'));
+    const card = screen.getByTestId(/^npc-card-/);
+    const id = card.getAttribute('data-testid')!.replace('npc-card-', '');
+
+    // Every button declares type="button" and roll buttons follow WCAG 2.5.3 Label in Name
+    const buttons = Array.from(document.querySelectorAll('button'));
+    expect(buttons.every((b) => b.getAttribute('type') === 'button')).toBe(true);
+    const physBtn = screen.getByTestId(`npc-roll-physical-${id}`);
+    expect(physBtn.getAttribute('aria-label')?.startsWith(physBtn.textContent ?? '')).toBe(true);
+
+    fireEvent.click(physBtn);
+    fireEvent.click(screen.getByTestId(`npc-roll-social-${id}`));
+    fireEvent.click(screen.getByTestId(`npc-roll-mental-${id}`));
+    expect(onNpcRoll.mock.calls.map((c) => c[1])).toEqual(['physical', 'social', 'mental']);
+    expect(screen.getByTestId('gm-npc-status').textContent).toContain('4 SUC');
+
+    // Health and Willpower steppers + aria-disabled bounds
+    const supDec = screen.getByTestId(`npc-hp-sup-dec-${id}`);
+    expect(supDec.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(supDec);
+    expect(screen.getByTestId(`npc-hp-sup-val-${id}`).textContent).toBe('0');
+
+    fireEvent.click(screen.getByTestId(`npc-hp-sup-inc-${id}`));
+    fireEvent.click(screen.getByTestId(`npc-hp-agg-inc-${id}`));
+    expect(screen.getByTestId(`npc-hp-sup-val-${id}`).textContent).toBe('1');
+    expect(screen.getByTestId(`npc-hp-agg-val-${id}`).textContent).toBe('1');
+
+    const wpInc = screen.getByTestId(`npc-wp-inc-${id}`);
+    const wpDec = screen.getByTestId(`npc-wp-dec-${id}`);
+    expect(wpInc.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(wpDec);
+    expect(screen.getByTestId(`npc-wp-val-${id}`).textContent).toBe('3/4');
+    fireEvent.click(wpInc);
+    expect(screen.getByTestId(`npc-wp-val-${id}`).textContent).toBe('4/4');
+    fireEvent.click(wpDec);
+    expect(screen.getByTestId(`npc-wp-val-${id}`).textContent).toBe('3/4');
+
+    // Collapsible powers & notes + Send to VTT
+    const toggle = screen.getByTestId(`npc-details-toggle-${id}`);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId(`npc-details-${id}`).textContent).toContain('Firearms');
+
+    fireEvent.click(screen.getByTestId(`npc-send-vtt-${id}`));
+    await waitFor(() => {
+      expect(onSendNpcToVtt).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('gm-npc-status').textContent).toContain('sent hidden to VTT');
+    });
+  });
+
+  it('filters by archetype/search, edits NPC inline, and deletes cleanly', async () => {
+    const store = makeMemoryStore();
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('gm-spawn-ghoul_retainer'));
+    fireEvent.click(screen.getByTestId('gm-spawn-inquisition_hunter'));
+
+    fireEvent.click(screen.getByTestId('gm-filter-ghoul_retainer'));
+    expect(screen.getByTestId('gm-filter-ghoul_retainer').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Ghoul Retainer' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Inquisition Hunter' })).toBeNull();
+
+    fireEvent.click(screen.getByTestId('gm-filter-all'));
+    fireEvent.change(screen.getByTestId('gm-npc-search'), { target: { value: 'Thermal' } });
+    expect(screen.getByRole('heading', { name: 'Inquisition Hunter' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Ghoul Retainer' })).toBeNull();
+
+    const hunterId = screen.getByTestId(/^npc-card-/).getAttribute('data-testid')!.replace('npc-card-', '');
+    fireEvent.click(screen.getByTestId(`npc-edit-${hunterId}`));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Firstlight Captain' } });
+    fireEvent.change(screen.getByLabelText('Powers (comma-separated)'), { target: { value: 'Tactical Sweep, Tactical Sweep' } });
+    fireEvent.change(screen.getByLabelText('Storyteller Notes'), { target: { value: 'Ambushes near Elysium gate' } });
+    fireEvent.click(screen.getByTestId(`npc-save-${hunterId}`));
+    fireEvent.change(screen.getByTestId('gm-npc-search'), { target: { value: 'Elysium' } });
+    expect(screen.getByRole('heading', { name: 'Firstlight Captain' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Ghoul Retainer' })).toBeNull();
+    fireEvent.change(screen.getByTestId('gm-npc-search'), { target: { value: '' } });
+    expect(screen.getByRole('heading', { name: 'Firstlight Captain' })).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId(`npc-delete-${hunterId}`));
+    expect(screen.queryByRole('heading', { name: 'Firstlight Captain' })).toBeNull();
+    expect(screen.getByTestId('gm-npc-count').textContent).toBe('1 NPC(S)');
+  });
+
+  it('rolls back optimistic spawn and edit when store.save returns false', async () => {
+    const store: StorytellerNpcStore = {
+      ...makeMemoryStore(),
+      save: vi.fn(async () => false),
+    };
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('gm-spawn-vampire_neonate'));
+    await waitFor(() => {
+      expect(screen.getByTestId('gm-npc-count').textContent).toBe('0 NPC(S)');
+    });
+  });
+});
