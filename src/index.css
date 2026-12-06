@@ -4037,3 +4037,85 @@ div:has(> [data-testid="home-rules-drawer"]) {
     border: 1px solid ButtonText !important;
   }
 }
+
+/* ============================================================================
+   WOD FAVORITE POOL MACROS & END OF SESSION MODAL (Tri-tema + forced-colors)
+   ============================================================================ */
+.wod-macro-btn,
+.wod-end-session-trigger {
+  font-family: var(--font-mono);
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-pill);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.wod-macro-btn:hover:not([aria-disabled="true"]),
+.wod-end-session-trigger:hover {
+  background-color: var(--bg-hover);
+}
+
+.wod-macro-chip {
+  font-family: var(--font-mono);
+  background-color: var(--bg-card);
+  color: var(--ink-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.wod-macro-chip-action {
+  border-left: 1px solid var(--border-subtle);
+  color: var(--ink-secondary);
+}
+
+.wod-macro-chip-action:hover {
+  background-color: var(--bg-hover);
+  color: var(--accent-wine);
+}
+
+.wod-end-session-body {
+  overscroll-behavior: contain;
+}
+
+.wod-end-session-row {
+  background-color: var(--bg-card-alt);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+}
+
+.wod-macro-btn:focus-visible,
+.wod-macro-chip button:focus-visible,
+.wod-end-session-trigger:focus-visible,
+.wod-end-session-dialog button:focus-visible,
+.wod-end-session-dialog input:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+[data-theme="eink"] .wod-macro-btn,
+[data-theme="eink"] .wod-macro-chip,
+[data-theme="eink"] .wod-end-session-trigger,
+[data-theme="eink"] .wod-end-session-dialog,
+[data-theme="eink"] .wod-end-session-row {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+@media (forced-colors: active) {
+  .wod-macro-btn,
+  .wod-macro-chip,
+  .wod-end-session-trigger,
+  .wod-end-session-row {
+    border: 1px solid CanvasText !important;
+  }
+
+  .wod-macro-btn[aria-disabled="true"],
+  .wod-end-session-dialog [aria-disabled="true"] {
+    color: GrayText !important;
+    border-color: GrayText !important;
+  }
+}
