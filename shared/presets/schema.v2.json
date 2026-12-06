@@ -110,7 +110,12 @@
     },
     "dnd5eState": { "$ref": "#/$defs/Dnd5eState" },
     "cyberpunkState": { "$ref": "#/$defs/CyberpunkState" },
-    "relationshipMap": { "$ref": "#/$defs/RelationshipMapData" }
+    "relationshipMap": { "$ref": "#/$defs/RelationshipMapData" },
+    "poolMacros": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/WodPoolMacro" }
+    }
   },
   "$defs": {
     "TabDefinition": {
@@ -687,6 +692,20 @@
           "maxItems": 80,
           "items": { "$ref": "#/$defs/RelationshipEdge" }
         }
+      }
+    },
+    "WodPoolMacro": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "primaryTraitId"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "primaryTraitId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "secondaryTraitId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "modifier": { "type": "integer", "minimum": -20, "maximum": 20 },
+        "difficulty": { "type": "integer", "minimum": 1, "maximum": 10 },
+        "specialty": { "type": "boolean" }
       }
     }
   }

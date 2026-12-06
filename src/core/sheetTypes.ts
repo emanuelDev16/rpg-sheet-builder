@@ -336,6 +336,16 @@ export interface RelationshipMapData {
   edges: RelationshipEdge[];
 }
 
+export interface WodPoolMacro {
+  id: string;
+  label: string;
+  primaryTraitId: string;
+  secondaryTraitId?: string;
+  modifier?: number;
+  difficulty?: number;
+  specialty?: boolean;
+}
+
 export interface XpLedgerEntry {
   id: string;
   timestamp: string;
@@ -380,6 +390,7 @@ export interface CharacterSheetState {
   meritsFlaws?: MeritFlawEntry[];
   havens?: HavenEntry[];
   relationshipMap?: RelationshipMapData;
+  poolMacros?: WodPoolMacro[];
   dnd5eState?: Dnd5eState;
   cyberpunkState?: CyberpunkState;
   cards: SheetCard[];

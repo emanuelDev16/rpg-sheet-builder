@@ -110,6 +110,7 @@ const ROOT_SHEET_KEYS = new Set([
   'meritsFlaws',
   'havens',
   'relationshipMap',
+  'poolMacros',
   'dnd5eState',
   'cyberpunkState',
   'tabs',
@@ -331,6 +332,15 @@ const XP_LEDGER_KEYS = new Set([
   'createdCardId',
   'prevSpecialtyLabel',
   'prevRollSpecialty',
+]);
+const POOL_MACRO_KEYS = new Set([
+  'id',
+  'label',
+  'primaryTraitId',
+  'secondaryTraitId',
+  'modifier',
+  'difficulty',
+  'specialty',
 ]);
 
 function checkPlainObject(
@@ -878,6 +888,24 @@ export function validateSheetPayload(data: unknown): SheetPayloadValidationResul
           checkBool(edge.directional, `${ep}.directional`, errors, true);
         });
       }
+    }
+  }
+
+  if (data.poolMacros !== undefined) {
+    if (!Array.isArray(data.poolMacros) || data.poolMacros.length > 20) {
+      errors.push('$.poolMacros: esperado array com até 20 macros.');
+    } else {
+      data.poolMacros.forEach((macro, mIdx) => {
+        const mp = `$.poolMacros[${mIdx}]`;
+        if (!checkPlainObject(macro, mp, POOL_MACRO_KEYS, errors)) return;
+        checkStr(macro.id, `${mp}.id`, errors, { min: 1, max: 64 });
+        checkStr(macro.label, `${mp}.label`, errors, { min: 1, max: 60 });
+        checkStr(macro.primaryTraitId, `${mp}.primaryTraitId`, errors, { min: 1, max: 64 });
+        checkStr(macro.secondaryTraitId, `${mp}.secondaryTraitId`, errors, { min: 0, max: 64, optional: true });
+        checkInt(macro.modifier, `${mp}.modifier`, errors, { min: -20, max: 20, optional: true });
+        checkInt(macro.difficulty, `${mp}.difficulty`, errors, { min: 1, max: 10, optional: true });
+        checkBool(macro.specialty, `${mp}.specialty`, errors, true);
+      });
     }
   }
 
