@@ -1,40 +1,60 @@
 # GridSheet
 
-Construtor e gerenciador agnóstico de fichas para RPG de mesa (*TTRPG*) com aplicação Web offline-first (React 19, TypeScript, Vite, Tailwind CSS v4 e IndexedDB) e suporte completo a **World of Darkness (Vampiro: A Máscara V5 e V20)**, além de presets para D&D 5e, Cyberpunk e fichas customizadas.
+Construtor e gerenciador agnóstico de fichas para RPG de mesa (*TTRPG*) com PWA Web offline-first (React 19, TypeScript, Vite, Tailwind CSS v4, IndexedDB e `vite-plugin-pwa`), suporte multi-sistema (**World of Darkness V5/V20**, **D&D 5e SRD 5.1**, **Cyberpunk NET//RUNNER** e fichas customizadas), **GridSheet Online** opcional via Supabase e **Mesa 2D VTT**.
 
 * **Demo Web:** [emanueldev16.github.io/rpg-sheet-builder](https://emanueldev16.github.io/rpg-sheet-builder/)
 
-> **Status do módulo Android (`android/`):** desenvolvimento temporariamente pausado. A compilação de APK no GitHub Actions (`.github/workflows/deploy-demo.yml`) está configurada como *opt-in* manual via `workflow_dispatch` (`build_android: true`).
+> **Status do módulo Android (`android/`):** desenvolvimento temporariamente pausado. A compilação de APK no GitHub Actions (`.github/workflows/deploy-demo.yml`) permanece *opt-in* manual via `workflow_dispatch` (`build_android: true`).
 
 ---
 
 ## Principais Recursos
 
-### 1. World of Darkness (Vampiro V5 e V20)
-* **Grade 3×3 e Catálogos Oficiais:** Atributos organizados em Físicos, Sociais e Mentais em `shared/presets/presets.v2.json`, com catálogos completos de Clãs, Disciplinas, Poderes (`wodClansDisciplinesCatalog.ts`), Perícias (`wodSkillsCatalog.ts`), Antecedentes, Qualidades/Defeitos e Refúgios (`wodAdvantagesCatalog.ts`).
-* **DotRating & Rolador Combinado:** Controle acessível `DotRating` (`0–5` / `0–10`) em `DotRating.tsx`, acionamento direto de poderes (`Rouse Check` no V5 e `Gasto de Sangue` no V20) e rolador livre combinado (`WodPoolComposer.tsx`) com suporte a Dados de Fome (V5), Dificuldade, Especialização, Willpower e histórico em `RollLogSidebar.tsx`.
-* **Mecânicas de Mesa V5 e V20:** Manchas & Remorso V5, trilha completa de Força de Vontade V5 (`Superficial` / `Agravado` / `Impaired`), Tabela de Potência de Sangue V5 acoplada a Surto de Sangue/rerrolagem de Rouse/bônus de poder/Severidade da Perdição e testes de Frenesi / Rötschreck.
-* **Blocos Estruturados (`WodStructuredBlocks.tsx`):** Pedras de Toque & Convicções, Qualidades/Defeitos e Refúgios com traços configuráveis.
-* **Assistente de Criação (`WodCreationWizard.tsx`):** Criação guiada em 4 passos para V5 e V20 (conceito/identidade, atributos, perícias/especializações, clã/predador/disciplinas e dossiê inicial).
-* **Gerenciador de XP (`XpUpgradeWorkspace.tsx` + `xpSystem.ts`):** Regras Storyteller V20, Vampiro V5 e Customizado, afinidade de clã, aquisição direta `0 -> 1` de perícias/disciplinas/vantagens, compra de especializações e `Undo` atômico com histórico no ledger.
+### 1. Fichas Multi-Sistema (`SystemRegistry`)
+* **World of Darkness (Vampiro V5 e V20):** Grade 3×3 de Atributos, catálogos completos (`wodClansDisciplinesCatalog.ts`, `wodSkillsCatalog.ts`, `wodAdvantagesCatalog.ts`), `DotRating` acessível, rolador combinado (`WodPoolComposer.tsx`), Manchas/Remorso, Força de Vontade (`Superficial`/`Agravado`/`Impaired`), Potência de Sangue, Frenesi/Rötschreck, assistente de criação em 4 passos (`WodCreationWizard.tsx`) e gerenciador de XP (`XpUpgradeWorkspace.tsx`).
+* **Mapa de Relacionamentos / Coterie (`WodRelationshipMapView.tsx`):** Grafo SVG interativo e lista acessível para vínculos da crônica, busca integrada e exportação A4 SVG.
+* **D&D 5e SRD 5.1 & Cyberpunk NET//RUNNER:** Adapters isolados via `SystemRegistry` (`src/core/systems/`), progressão por XP/marco (D&D 5e) e IP (Cyberpunk), além de catálogos lazy-loaded (`src/core/catalogs/`).
 
-### 2. Offline-First, Busca em PDFs, Exportação e UX
-* **Persistência & Contrato (`sheetsStore.ts` + `shared/presets/`):** Armazenamento local em IndexedDB com snapshots automáticos antes de sobrescritas e envelope versionado (`schemaVersion: 2`) validado por `shared/presets/schema.v2.json`.
-* **Busca Offline em PDFs/OCR (`pdfIndexer.worker.ts`):** Indexação local de livros PDF em Web Worker com `pdfjs-dist`, OCR via `tesseract.js` e busca textual via `MiniSearch` sem envio de arquivos a servidores externos.
-* **Exportação HTML Standalone & Impressão (`pureHtmlExporter.ts`):** Gera arquivo HTML autônomo com blindagem XSS (`escapeHtml`, sanitização de URLs e JSON embutido) e CSP restritiva, além de layout dedicado para `@media print` (`PrintSheetHeader.tsx`).
-* **Temas & Internacionalização:** Tri-tema (`Light`, `Dark`, `E-Ink` monocromático sem sombras/animações) controlado por `data-theme` em `src/index.css` e interface completa em `pt-BR`, `en` e `es` (`src/core/i18n.ts`).
-* **Sync Local Opcional (`server.ts`):** Servidor Express para sincronização LAN autenticada por Bearer token (`SYNC_TOKEN`), restrito a `127.0.0.1` por padrão (`ALLOW_LAN_SYNC=false`).
+### 2. PWA Offline-First, PDF/OCR, Exportação e UX
+* **PWA & Persistência (`sheetsStore.ts` + `vite.config.ts`):** Precache offline com `vite-plugin-pwa`, bypass `NetworkOnly` para `/api/`, banner de atualização tri-tema, snapshots automáticos em IndexedDB e envelope `schemaVersion: 2` validado por `shared/presets/schema.v2.json`.
+* **Busca Offline em PDFs/OCR (`pdfIndexer.worker.ts`):** Indexação off-thread de livros PDF com `pdfjs-dist`, OCR via `tesseract.js` e busca via `MiniSearch` 100% local.
+* **Exportação HTML Standalone & Impressão A4 (`pureHtmlExporter.ts`):** Exportação HTML autônoma e impressão A4 unificada (`Ctrl/Cmd+P`) com sanitização XSS (`escapeHtml`, `sanitizeUrl`) e CSP restritiva.
+* **Tri-Tema & i18n:** `Light`, `Dark` e `E-Ink` (sem sombras, gradientes ou animações) via `src/index.css`, com tradução completa em `pt-BR`, `en` e `es` (`src/core/i18n.ts`).
+
+### 3. GridSheet Online (Supabase — Opcional, `$0/mês`)
+* **Campanhas & Realtime (`src/core/online/`, `src/components/online/`):** Autenticação Email/OTP, políticas RLS, salas de campanha, sincronização de fichas com debounce, log de rolagens em tempo real e **Mapa de Relacionamentos Compartilhado** (`CampaignRelationshipMapPanel.tsx`).
+* **Offline-First por Padrão:** Sem `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`, o app opera integralmente offline sem erros nem dependências externas.
+
+### 4. Mesa 2D VTT (`VttBoardView`)
+* **Tabletop 2D Lazy-Loaded (`src/core/vtt/`, `src/components/vtt/`):** Canvas 2D com pan/zoom (`camera.ts`), grade, tokens, persistência solo em IndexedDB (`vttLocalStore.ts`) e sincronização otimista Realtime (`vttService.ts`).
+* **Fog of War, Pings & Battlemaps:** Camada de Fog of War com toolbar do Narrador (`fogOfWar.ts`, `VttFogToolbar.tsx`), pings efêmeros em canais Realtime privados (RLS de membros) e suporte a URLs `https://` de battlemaps hospedados em **Cloudflare R2** (`$0/mês`, sem egress fees).
 
 ---
 
-## Comandos Oficiais (Web)
+## Quick Start
+
+1. **Local Offline (zero configuração):**
+   ```bash
+   npm ci
+   npm run dev
+   ```
+2. **Sync LAN Opcional (`server.ts`):**
+   Copie `.env.example` para `.env` (nunca commite `.env`), defina `SYNC_TOKEN` (opcional em dev; gera token aleatório se vazio) e mantenha `ALLOW_LAN_SYNC=false` (bind padrão `127.0.0.1`).
+3. **Online / VTT Opcional (`$0/mês`):**
+   Siga [`docs/supabase-setup.md`](docs/supabase-setup.md) aplicando as migrações em `supabase/migrations/` (`0001`–`0003`) e configure battlemaps públicos via [`docs/cloudflare-r2-setup.md`](docs/cloudflare-r2-setup.md).
+
+---
+
+## Comandos Oficiais e Testes (Web)
 
 ```bash
-npm ci                                  # Instala dependências exatas do lockfile
-npm run dev                             # Sobe servidor Express + Vite HMR em desenvolvimento
-npm run lint                            # Verifica tipagem TypeScript (tsc --noEmit)
-npm run test:all                        # Executa todas as suítes Vitest e node:test
-npx vite build --base=/rpg-sheet-builder/ # Gera build de produção estático em dist/
+npm ci               # Instala dependências exatas do lockfile
+npm run dev          # Sobe servidor Express + Vite HMR em desenvolvimento
+npm run lint         # Verifica tipagem TypeScript (tsc --noEmit)
+npm run test:all     # Executa todas as suítes Vitest (unit + UI) e node:test
+npm run test:fuzz    # Executa testes de propriedade fast-check (suporta FUZZ_SEED)
+npm run test:e2e     # Executa suíte Playwright E2E (Chromium desktop + mobile)
+npm run verify       # Gate completo: audit:local + lint + test:all + vite build --base=/rpg-sheet-builder/
 ```
 
 ---
@@ -43,15 +63,18 @@ npx vite build --base=/rpg-sheet-builder/ # Gera build de produção estático e
 
 ```text
 rpg-sheet-builder/
-├── .github/workflows/deploy-demo.yml   # CI/CD: build/deploy Web (Pages) + build Android opt-in
-├── shared/presets/                     # presets.v2.json, schema.v2.json e fixtures compartilhadas
+├── .github/workflows/     # CI (ci-pr.yml) e deploy Web Pages + Android opt-in (deploy-demo.yml)
+├── docs/                  # Guias (supabase-setup.md, cloudflare-r2-setup.md, android-sync-backlog.md)
+├── e2e/                   # Suíte Playwright E2E (offline, temas, online graceful, VTT, Fog/MVP)
+├── shared/presets/        # presets.v2.json, schema.v2.json e fixtures de regressão
+├── supabase/migrations/   # Migrações SQL/RLS (0001_campaigns, 0002_vtt_scenes, 0003_vtt_fog_and_coterie_map)
 ├── src/
-│   ├── components/                     # HomeView, BentoCard, DotRating, WodPoolComposer, WodCreationWizard, XpUpgradeWorkspace, etc.
-│   ├── core/                           # formula, sheetModel, sheetsStore, xpSystem, pureHtmlExporter, printSheet, i18n, catálogos WoD
-│   ├── utils/                          # bentoLayout, dotRating, theme, useFocusTrap, wodCreationWizard, wodPoolComposer
-│   ├── workers/                        # pdfIndexer.worker.ts (extração e OCR off-thread)
-│   ├── App.tsx                         # Orquestração da aplicação Web
-│   └── index.css                       # Tokens semânticos (Light, Dark, E-Ink) e regras @media print
-├── server.ts                           # Servidor Express para sync local autenticado
-└── android/                            # Módulo Android nativo (pausado)
+│   ├── components/        # Componentes base + subpastas online/, vtt/, wod/, dnd5e/, cyberpunk/, progression/
+│   ├── core/              # formula, sheetsStore, pureHtmlExporter, i18n/, systems/, catalogs/, online/, vtt/
+│   ├── utils/             # bentoLayout, dotRating, theme, useFocusTrap, wodCreationWizard, wodPoolComposer
+│   ├── workers/           # pdfIndexer.worker.ts (extração PDF e OCR off-thread)
+│   ├── App.tsx            # Shell principal da aplicação Web
+│   └── index.css          # Tokens semânticos (Light, Dark, E-Ink) e regras @media print
+├── server.ts              # Servidor Express local para sync autenticado via Bearer token
+└── android/               # Módulo Android nativo (pausado)
 ```

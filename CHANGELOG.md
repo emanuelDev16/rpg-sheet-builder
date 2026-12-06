@@ -1,6 +1,28 @@
 # Changelog
 
-Registro das alterações consolidadas da entrega Web de World of Darkness (Fases 1–4 e endurecimento de segurança/regras).
+Registro das alterações consolidadas do GridSheet Web (Multi-Sistema, PWA, GridSheet Online e Mesa 2D VTT).
+
+## [5.0.0] — VTT MVP & GridSheet Online (Fases 1–4)
+
+### Phase 1 — Multi-Sistema, Mapa de Relacionamentos WoD, PWA & Playwright E2E
+- **Multi-Sistema (`SystemRegistry`):** Adapters isolados para WoD V5/V20, D&D 5e SRD 5.1 e Cyberpunk NET//RUNNER (progressão XP/IP, catálogos lazy-loaded e suítes de fuzzing `fast-check`).
+- **Mapa de Relacionamentos WoD (`wodRelationshipMap.ts`, `WodRelationshipMapView.tsx`):** Sub-view lazy-loaded com grafo SVG interativo, lista acessível, busca integrada, exportação A4 SVG e testes XSS/fuzz.
+- **PWA Offline-First & Impressão:** Precaching via `vite-plugin-pwa`, bypass `NetworkOnly` para `/api/`, ícones, banner de atualização tri-tema e impressão unificada (`Ctrl/Cmd+P`) via `pureHtmlExporter.ts`.
+- **Playwright E2E & Endurecimento:** Suíte `e2e/` em Chromium (desktop e mobile) com job CI `e2e-web`, remoção de código morto (`motion`, `autoprefixer`) e endurecimento de `formula.ts` e `server.ts`.
+
+### Phase 2 — GridSheet Online (Supabase Auth, RLS & Realtime)
+- **Banco & Segurança (`supabase/migrations/0001_campaigns_and_rls.sql`, `docs/supabase-setup.md`):** Tabelas `campaigns`, `campaign_members`, `campaign_sheets` e `campaign_roll_logs` com políticas RLS e publicação Realtime.
+- **Serviço & UI Lazy-Loaded (`src/core/online/`, `src/components/online/`):** Cliente opcional (`supabaseClient.ts`), lobby com Email/OTP (`OnlineLobbyView`, `OnlineAuthCard`), sala de campanha (`CampaignRoomPanel`), rolagens em tempo real, sync de ficha com debounce e degradação 100% offline (`e2e/online-offline-graceful.spec.ts`).
+
+### Phase 3 — Mesa 2D VTT Canvas, Persistência Solo & Realtime
+- **Core VTT (`src/core/vtt/`, `supabase/migrations/0002_vtt_scenes_and_rls.sql`):** Câmera pan/zoom (`camera.ts`), modelo de cena (`vttSceneModel.ts`), persistência solo em IndexedDB (`vttLocalStore.ts`) e sync otimista Realtime (`vttService.ts`).
+- **Canvas & E2E (`src/components/vtt/`):** Mesa 2D lazy-loaded (`VttBoardView`, `VttCanvasStage`, `VttSidebarPanel`), tokens, grade e cobertura `e2e/vtt-board.spec.ts`.
+
+### Phase 4 — Fog of War, Pings, Mapa Compartilhado & Cloudflare R2
+- **Fog of War & Pings (`fogOfWar.ts`, `VttFogToolbar.tsx`, `supabase/migrations/0003_vtt_fog_and_coterie_map.sql`):** Camada de Fog of War no canvas, toolbar do Narrador, pings efêmeros em canais Realtime privados (RLS de membros) e guia de battlemaps `$0/mês` em `docs/cloudflare-r2-setup.md`.
+- **Mapa Compartilhado da Campanha (`CampaignRelationshipMapPanel.tsx`):** Mapa de relacionamentos/Coterie sincronizado na campanha e cobertura completa em `e2e/vtt-fog-and-mvp.spec.ts`.
+
+---
 
 ## [Unreleased] — Web WoD Sprint (Fases 1–4)
 
