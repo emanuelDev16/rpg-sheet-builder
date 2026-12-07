@@ -52,9 +52,9 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
   activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
 }) => {
   const {
-    scene, scenes, syncState, syncNotice, activePings, flushLocal,
-    moveToken, addToken, updateToken, removeToken, toggleTokenCondition, updateScene, upsertInitiative, removeInitiative, advanceTurn,
-    selectScene, createScene, renameScene, duplicateScene, deleteScene, sendPing, updateFogOfWar, applyFogOp,
+    scene, scenes, activeSceneId, syncState, syncNotice, activePings, flushLocal,
+    moveToken, addToken, updateToken, removeToken, toggleCondition, updateScene, upsertInitiative, removeInitiative, advanceTurn,
+    switchScene, createScene, renameScene, duplicateScene, deleteScene, sendPing, updateFogOfWar, applyFogOp,
   } = useVttSync({ activeCampaignId, campaignRole, t, onFlash });
   const canManageFog = !activeCampaignId || campaignRole === 'gm';
   const [camera, setCamera] = useState(() => createDefaultCamera());
@@ -177,9 +177,9 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
             {t(SYNC_LABEL_KEYS[syncState])}
           </span>
           <VttSceneSelector
-            scenes={scenes} activeSceneId={scene.id} activeSceneName={scene.name}
+            scenes={scenes} activeSceneId={activeSceneId} activeSceneName={scene.name}
             canManageScenes={canManageFog} t={t}
-            onSelectScene={selectScene} onCreateScene={createScene}
+            onSelectScene={switchScene} onCreateScene={createScene}
             onRenameScene={renameScene} onDuplicateScene={duplicateScene} onDeleteScene={deleteScene}
           />
           {([
@@ -275,7 +275,7 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           onSpawnNpc={(name, hpMax) => spawnToken(name, '#1D4ED8', hpMax, hpMax)}
           onSelectToken={(id) => setSelectedTokenId(id)}
           onUpdateToken={(id, patch) => updateToken(id, patch)}
-          onToggleTokenCondition={toggleTokenCondition}
+          onToggleTokenCondition={toggleCondition}
           onNudgeToken={(id, dx, dy) => {
             const tok = scene.tokens.find((item) => item.id === id);
             if (tok) moveToken(id, tok.x + dx * scene.gridSize, tok.y + dy * scene.gridSize, snapToGrid);
