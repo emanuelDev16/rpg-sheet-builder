@@ -5,7 +5,9 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../core/i18n';
 import type { VttFogOfWarState } from '../core/vtt/fogOfWar';
-import type { VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord } from '../core/vtt/types';
+import type {
+  VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttSceneSummary, VttToken, VttTokenRecord,
+} from '../core/vtt/types';
 import { clearLocalVttScene, defaultVttLocalStore, loadLocalVttScene, saveLocalVttScene } from '../core/vtt/vttLocalStore';
 import { createVttScene } from '../core/vtt/vttSceneModel';
 import type { createVttService } from '../core/vtt/vttService';
@@ -16,7 +18,7 @@ const makeTok = (id = 'tok-1', x = 32, y = 32): VttToken => ({
   id, name: 'Alden', x, y, sizeCells: 1, color: '#cc3333', label: 'AL', isHidden: false,
 });
 
-function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialTokens?: VttTokenRecord[] } = {}) {
+function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialSummaries?: VttSceneSummary[]; initialTokens?: VttTokenRecord[] } = {}) {
   const unsubscribes = [vi.fn(async () => {}), vi.fn(async () => {})];
   const pingUnsubscribes = [vi.fn(async () => {}), vi.fn(async () => {})];
   let subIdx = 0;
@@ -25,6 +27,12 @@ function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialTok
   let pingHandler: ((ping: VttPingEvent) => void) | null = null;
   const service = {
     listScenes: vi.fn(async () => ({ ok: true as const, data: opts.initialScenes ?? [] })),
+    listCampaignScenes: vi.fn(async () => ({
+      ok: true as const,
+      data: opts.initialSummaries ?? (opts.initialScenes ?? []).map((r) => ({
+        id: r.id, campaignId: r.campaignId, name: r.scene.name, isActive: r.isActive, updatedAt: r.updatedAt,
+      })),
+    })),
     createCampaignScene: vi.fn(async (campaignId: string, sceneOrName: VttScene | string, isActive = false) => {
       const s = typeof sceneOrName === 'string' ? createVttScene({ name: sceneOrName }) : sceneOrName;
       return { ok: true as const, data: { id: s.id, campaignId, scene: s, isActive, updatedAt: '2026-12-06T00:00:00Z' } };
@@ -360,9 +368,10 @@ describe('useVttSync & vttLocalStore', () => {
 
     act(() => {
       first.result.current.createScene('Crypt');
-      first.result.current.selectScene(s1Id);
+      first.result.current.switchScene(s1Id);
     });
     expect(first.result.current.scenes).toHaveLength(3);
+    expect(first.result.current.activeSceneId).toBe(s1Id);
     expect(first.result.current.scene.id).toBe(s1Id);
     await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
     first.unmount();
@@ -423,7 +432,7 @@ describe('useVttSync & vttLocalStore', () => {
     });
     vi.mocked(h.service.upsertToken).mockResolvedValueOnce({ ok: false, error: 'RLS denied' });
     await act(async () => {
-      gmHook.result.current.toggleTokenCondition(tok.id, 'frenzy');
+      gmHook.result.current.toggleCondition(tok.id, 'frenzy');
       await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();
@@ -446,5 +455,202 @@ describe('useVttSync & vttLocalStore', () => {
     expect(playerHarness.service.createCampaignScene).not.toHaveBeenCalled();
     expect(playerHarness.service.renameCampaignScene).not.toHaveBeenCalled();
     expect(playerHook.result.current.scene.name).toBe('Arena');
+  });
+
+  it('hydrates via listCampaignScenes (active or first fallback), switches scenes with GM RPC + rollback, and auto-follows player Realtime without token leak', async () => {
+    const sA = createVttScene({ id: 'scene-a', name: 'Courtyard' });
+    const sB = createVttScene({ id: 'scene-b', name: 'Crypt' });
+    const tokA = makeTok('tok-a', 32, 32);
+    const tokB = makeTok('tok-b', 160, 96);
+    const recA: VttSceneRecord = { id: 'scene-a', campaignId: 'camp-1', scene: sA, isActive: false, updatedAt: '2026-12-06T00:00:00Z' };
+    const recB: VttSceneRecord = { id: 'scene-b', campaignId: 'camp-1', scene: sB, isActive: true, updatedAt: '2026-12-06T00:01:00Z' };
+    const onFlash = vi.fn();
+
+    const gmHarness = makeServiceHarness({ initialScenes: [recA, recB] });
+    vi.mocked(gmHarness.service.listTokens).mockImplementation(async (sid: string) => ({
+      ok: true,
+      data: sid === 'scene-b'
+        ? [{ id: tokB.id, campaignId: 'camp-1', sceneId: 'scene-b', ownerUserId: null, token: tokB, updatedAt: '2026-12-06T00:01:00Z' }]
+        : [{ id: tokA.id, campaignId: 'camp-1', sceneId: 'scene-a', ownerUserId: null, token: tokA, updatedAt: '2026-12-06T00:00:00Z' }],
+    }));
+
+    const gmHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, onFlash, serviceOverride: gmHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(gmHarness.service.listCampaignScenes).toHaveBeenCalledWith('camp-1');
+    expect(gmHook.result.current.activeSceneId).toBe('scene-b');
+    expect(gmHook.result.current.scene.tokens.map((x) => x.id)).toEqual(['tok-b']);
+
+    // Fallback to first scene when none is marked isActive
+    const fallbackHarness = makeServiceHarness({
+      initialSummaries: [
+        { id: 'scene-a', campaignId: 'camp-1', name: 'Courtyard', isActive: false, updatedAt: '2026-12-06T00:00:00Z' },
+        { id: 'scene-b', campaignId: 'camp-1', name: 'Crypt', isActive: false, updatedAt: '2026-12-06T00:01:00Z' },
+      ],
+    });
+    const fbHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: fallbackHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(fbHook.result.current.activeSceneId).toBe('scene-a');
+
+    // GM switchScene success clears stale tokens immediately and hydrates target tokens
+    let resolveActivate!: (v: { ok: true; data: null }) => void;
+    vi.mocked(gmHarness.service.activateCampaignScene).mockImplementationOnce(() => new Promise((res) => { resolveActivate = res; }));
+    act(() => {
+      gmHook.result.current.switchScene('scene-a');
+    });
+    expect(gmHook.result.current.activeSceneId).toBe('scene-a');
+    expect(gmHook.result.current.scene.tokens).toEqual([]);
+    await act(async () => {
+      resolveActivate({ ok: true, data: null });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(gmHarness.service.activateCampaignScene).toHaveBeenCalledWith('camp-1', 'scene-a');
+    expect(gmHook.result.current.scene.tokens.map((x) => x.id)).toEqual(['tok-a']);
+
+    // GM switchScene RPC error rolls back activeSceneId, tokens, scenes badge, and notifies
+    vi.mocked(gmHarness.service.activateCampaignScene).mockResolvedValueOnce({ ok: false, error: 'RPC denied' });
+    await act(async () => {
+      gmHook.result.current.switchScene('scene-b');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(gmHook.result.current.activeSceneId).toBe('scene-a');
+    expect(gmHook.result.current.scene.tokens.map((x) => x.id)).toEqual(['tok-a']);
+    expect(gmHook.result.current.scenes.find((s) => s.id === 'scene-a')?.isActive).toBe(true);
+    expect(gmHook.result.current.syncState).toBe('error');
+    expect(gmHook.result.current.syncNotice).toBe(t('vtt.syncRollbackNotice'));
+    expect(onFlash).toHaveBeenCalledWith(t('vtt.syncRollbackNotice'));
+
+    // Player Realtime auto-follow clears Scene A tokens immediately with zero stale token leak
+    const playerHarness = makeServiceHarness({
+      initialScenes: [{ ...recA, isActive: true }],
+      initialTokens: [{ id: tokA.id, campaignId: 'camp-1', sceneId: 'scene-a', ownerUserId: null, token: tokA, updatedAt: '2026-12-06T00:00:00Z' }],
+    });
+    const playerHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'player', t, serviceOverride: playerHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect(playerHook.result.current.activeSceneId).toBe('scene-a');
+    expect(playerHook.result.current.scene.tokens.map((x) => x.id)).toEqual(['tok-a']);
+
+    let resolveSceneBTokens!: (v: { ok: true; data: VttTokenRecord[] }) => void;
+    vi.mocked(playerHarness.service.listTokens).mockImplementationOnce(() => new Promise((res) => { resolveSceneBTokens = res; }));
+    act(() => {
+      playerHarness.getHandlers().onSceneChange?.('UPDATE', { ...recA, isActive: false });
+      playerHarness.getHandlers().onSceneChange?.('UPDATE', { ...recB, isActive: true });
+    });
+    expect(playerHook.result.current.activeSceneId).toBe('scene-b');
+    expect(playerHook.result.current.scene.tokens).toEqual([]);
+
+    // Stray token event from previous scene must be ignored
+    act(() => {
+      playerHarness.getHandlers().onTokenChange?.('UPDATE', {
+        id: tokA.id, campaignId: 'camp-1', sceneId: 'scene-a', ownerUserId: null, token: tokA, updatedAt: '2026-12-06T00:02:00Z',
+      });
+    });
+    expect(playerHook.result.current.scene.tokens).toEqual([]);
+
+    await act(async () => {
+      resolveSceneBTokens({
+        ok: true,
+        data: [{ id: tokB.id, campaignId: 'camp-1', sceneId: 'scene-b', ownerUserId: null, token: tokB, updatedAt: '2026-12-06T00:02:00Z' }],
+      });
+      await Promise.resolve();
+    });
+    expect(playerHook.result.current.scene.tokens.map((x) => x.id)).toEqual(['tok-b']);
+  });
+
+  it('syncs toggleCondition optimistically and rolls back to confirmed conditions on remote error', async () => {
+    const tok = makeTok('tok-cond-sync', 32, 32);
+    const scene = createVttScene({ id: 'scene-cond', name: 'Vault' });
+    const h = makeServiceHarness({
+      initialScenes: [{ id: 'scene-cond', campaignId: 'camp-1', scene, isActive: true, updatedAt: '2026-12-06T00:00:00Z' }],
+      initialTokens: [{ id: tok.id, campaignId: 'camp-1', sceneId: 'scene-cond', ownerUserId: null, token: tok, updatedAt: '2026-12-06T00:00:00Z' }],
+    });
+    const onFlash = vi.fn();
+    const { result } = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, onFlash, serviceOverride: h.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+    act(() => {
+      result.current.toggleCondition(tok.id, 'impaired');
+    });
+    expect(result.current.scene.tokens[0].conditions).toEqual(['impaired']);
+    await act(async () => { await Promise.resolve(); });
+    expect(h.service.upsertToken).toHaveBeenCalledWith('camp-1', 'scene-cond', expect.objectContaining({ id: tok.id, conditions: ['impaired'] }));
+    expect(result.current.syncState).toBe('synced');
+
+    let resolveFailUpsert!: (v: { ok: false; error: string }) => void;
+    vi.mocked(h.service.upsertToken).mockImplementationOnce(() => new Promise((res) => { resolveFailUpsert = res; }));
+    act(() => {
+      result.current.toggleCondition(tok.id, 'prone');
+    });
+    expect(result.current.scene.tokens[0].conditions).toEqual(['impaired', 'prone']);
+    await act(async () => {
+      resolveFailUpsert({ ok: false, error: 'RLS denied' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.scene.tokens[0].conditions).toEqual(['impaired']);
+    expect(result.current.syncState).toBe('error');
+    expect(result.current.syncNotice).toBe(t('vtt.syncRollbackNotice'));
+    expect(onFlash).toHaveBeenCalledWith(t('vtt.syncRollbackNotice'));
+  });
+
+  it('guards against rejected initial scene load, stale RPC rollback over Realtime switches, and cached token flash on delete', async () => {
+    // 1. Rejected listCampaignScenes promise does not crash or leave unhandled rejection
+    const rejHarness = makeServiceHarness();
+    vi.mocked(rejHarness.service.listCampaignScenes).mockRejectedValueOnce(new Error('network down'));
+    const rejHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: rejHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(rejHook.result.current.isLive).toBe(true);
+
+    // 2. Slower failed switchScene does not clobber newer Realtime scene activation
+    const sA = createVttScene({ id: 'scene-a', name: 'Gate', tokens: [makeTok('cached-stale', 32, 32)] });
+    const sB = createVttScene({ id: 'scene-b', name: 'Hall' });
+    const sC = createVttScene({ id: 'scene-c', name: 'Vault' });
+    const recA: VttSceneRecord = { id: 'scene-a', campaignId: 'camp-1', scene: sA, isActive: true, updatedAt: '2026-12-06T00:00:00Z' };
+    const recB: VttSceneRecord = { id: 'scene-b', campaignId: 'camp-1', scene: sB, isActive: false, updatedAt: '2026-12-06T00:01:00Z' };
+    const recC: VttSceneRecord = { id: 'scene-c', campaignId: 'camp-1', scene: sC, isActive: true, updatedAt: '2026-12-06T00:02:00Z' };
+    const h = makeServiceHarness({ initialScenes: [recA, recB] });
+    const { result } = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: h.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+
+    let resolveFailSwitch!: (v: { ok: false; error: string }) => void;
+    vi.mocked(h.service.activateCampaignScene).mockImplementationOnce(() => new Promise((res) => { resolveFailSwitch = res; }));
+    act(() => { result.current.switchScene('scene-b'); });
+    expect(result.current.activeSceneId).toBe('scene-b');
+
+    act(() => { h.getHandlers().onSceneChange?.('UPDATE', recC); });
+    expect(result.current.activeSceneId).toBe('scene-c');
+
+    await act(async () => {
+      resolveFailSwitch({ ok: false, error: 'stale failure' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.activeSceneId).toBe('scene-c');
+
+    // 3. Online deleteScene of active scene clears cached tokens before listTokens resolves
+    let resolveNextTokens!: (v: { ok: true; data: VttTokenRecord[] }) => void;
+    vi.mocked(h.service.listTokens).mockImplementationOnce(() => new Promise((res) => { resolveNextTokens = res; }));
+    act(() => { result.current.deleteScene('scene-c'); });
+    expect(result.current.activeSceneId).toBe('scene-a');
+    expect(result.current.scene.tokens).toEqual([]);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => {
+      resolveNextTokens({ ok: true, data: [] });
+      await Promise.resolve();
+    });
   });
 });

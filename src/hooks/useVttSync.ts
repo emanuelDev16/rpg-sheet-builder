@@ -25,11 +25,11 @@ export interface UseVttSyncParams {
 }
 export interface VttSceneListItem { id: string; name: string; isActive: boolean; }
 export interface UseVttSyncResult {
-  scene: VttScene; scenes: VttSceneListItem[]; isLive: boolean; syncState: VttSyncState; syncNotice: string | null; activePings: VttPingEvent[]; flushLocal: () => void;
+  scene: VttScene; scenes: VttSceneListItem[]; activeSceneId: string; isLive: boolean; syncState: VttSyncState; syncNotice: string | null; activePings: VttPingEvent[]; flushLocal: () => void;
   moveToken: (tokenId: string, x: number, y: number, snap?: boolean) => void; addToken: (token: VttToken) => void; updateToken: (tokenId: string, patch: Partial<Omit<VttToken, 'id'>>) => void;
-  removeToken: (tokenId: string) => void; toggleTokenCondition: (tokenId: string, conditionId: VttTokenConditionId) => void;
+  removeToken: (tokenId: string) => void; toggleCondition: (tokenId: string, conditionId: VttTokenConditionId) => void;
   updateScene: (patch: Partial<Omit<VttScene, 'id' | 'tokens' | 'initiative'>>) => void; upsertInitiative: (entry: VttInitiativeEntry) => void; removeInitiative: (entryId: string) => void; advanceTurn: (delta?: number) => void;
-  selectScene: (sceneId: string) => void; createScene: (name?: string) => void; renameScene: (sceneId: string, name: string) => void; duplicateScene: (sceneId: string) => void; deleteScene: (sceneId: string) => void;
+  switchScene: (sceneId: string) => void; createScene: (name?: string) => void; renameScene: (sceneId: string, name: string) => void; duplicateScene: (sceneId: string) => void; deleteScene: (sceneId: string) => void;
   sendPing: (x: number, y: number, actorName: string, color?: string) => void;
   updateFogOfWar: (updater: (prev: VttFogOfWarState) => VttFogOfWarState) => void;
   applyFogOp: (op: VttFogOp) => void;
@@ -66,6 +66,7 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
   const moveTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const pingTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const fogOpSeqRef = useRef(0);
+  const sceneSwitchSeqRef = useRef(0);
   const pendingCoordsRef = useRef(new Map<string, { x: number; y: number }>()), tokenOpSeqRef = useRef(new Map<string, number>());
   const confirmedTokensRef = useRef(new Map<string, VttToken>()), confirmedMetaRef = useRef<VttScene | null>(null);
   const tRef = useRef(t); tRef.current = t; const onFlashRef = useRef(onFlash); onFlashRef.current = onFlash;
@@ -149,7 +150,7 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
 
   useEffect(() => {
     epochRef.current += 1; const epoch = epochRef.current; const isTransition = initializedRef.current; initializedRef.current = true;
-    clearTimers(); localDirtyRef.current = false; inFlightRef.current = 0; remoteSceneSavedRef.current = false; tokenOpSeqRef.current.clear(); setSyncNotice(null);
+    clearTimers(); localDirtyRef.current = false; inFlightRef.current = 0; remoteSceneSavedRef.current = false; tokenOpSeqRef.current.clear(); sceneSwitchSeqRef.current += 1; setSyncNotice(null);
     const isOnline = Boolean(activeCampaignId && configured && service);
     if (isTransition) { const base = createVttScene(isOnline ? { id: makeVttUuid() } : undefined); sceneRef.current = base; setScene(base); }
     localScenesRef.current = [sceneRef.current]; remoteScenesRef.current.clear();
@@ -183,19 +184,26 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
     const sub = service.subscribeToCampaignVtt(activeCampaignId, {
       onSceneChange: (_ev, record) => {
         if (cancelled || epochRef.current !== epoch || !validateVttScene(record?.scene).valid) return;
+        if (record.isActive) {
+          for (const [id, prev] of remoteScenesRef.current) {
+            if (id !== record.scene.id && prev.isActive) remoteScenesRef.current.set(id, { ...prev, isActive: false });
+          }
+        }
         remoteScenesRef.current.set(record.scene.id, record);
         if (!record.isActive && record.scene.id !== sceneRef.current.id) { syncScenesList(sceneRef.current.id); return; }
         const switching = record.scene.id !== sceneRef.current.id;
         remoteSceneSavedRef.current = true; confirmedMetaRef.current = record.scene;
         if (!switching) { applyScene((prev) => ({ ...record.scene, tokens: prev.tokens })); syncScenesList(record.scene.id); return; }
-        clearMoveTimers(); confirmedTokensRef.current.clear(); applyScene(() => ({ ...record.scene, tokens: [] })); syncScenesList(record.scene.id); void hydrateTokens(record.scene);
+        sceneSwitchSeqRef.current += 1;
+        clearMoveTimers(); tokenOpSeqRef.current.clear(); confirmedTokensRef.current.clear(); applyScene(() => ({ ...record.scene, tokens: [] })); syncScenesList(record.scene.id); void hydrateTokens(record.scene);
       },
       onSceneDelete: (sceneId) => {
         if (cancelled || epochRef.current !== epoch) return;
         remoteScenesRef.current.delete(sceneId);
         if (sceneId !== sceneRef.current.id) { syncScenesList(sceneRef.current.id); return; }
         const nextRec = Array.from(remoteScenesRef.current.values())[0];
-        clearMoveTimers();
+        sceneSwitchSeqRef.current += 1;
+        clearMoveTimers(); tokenOpSeqRef.current.clear();
         if (nextRec) {
           remoteSceneSavedRef.current = true; confirmedMetaRef.current = nextRec.scene;
           confirmedTokensRef.current.clear(); applyScene(() => ({ ...nextRec.scene, tokens: [] })); syncScenesList(nextRec.scene.id); void hydrateTokens(nextRec.scene);
@@ -220,14 +228,50 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
       if (!cancelled && epochRef.current === epoch) pushActivePing(incoming);
     });
     setIsLive(sub.ok); setSyncState(sub.ok ? 'synced' : 'offline');
-    void service.listScenes(activeCampaignId).then((scenesRes) => {
-      if (cancelled || epochRef.current !== epoch || !scenesRes.ok) return;
-      remoteScenesRef.current.clear();
-      for (const r of scenesRes.data) { if (validateVttScene(r.scene).valid) remoteScenesRef.current.set(r.scene.id, r); }
-      const picked = scenesRes.data.find((r) => r.isActive && validateVttScene(r.scene).valid) ?? scenesRes.data.find((r) => validateVttScene(r.scene).valid);
-      if (picked) { remoteSceneSavedRef.current = true; confirmedMetaRef.current = picked.scene; sceneRef.current = picked.scene; setScene(picked.scene); syncScenesList(picked.scene.id); void hydrateTokens(picked.scene); }
-    });
-    return () => { cancelled = true; epochRef.current += 1; clearTimers(); inFlightRef.current = 0; setIsLive(false); if (sub.ok) void sub.data.unsubscribe(); if (pingSub.ok) void pingSub.data.unsubscribe(); };
+    const activateLoaded = (picked: VttSceneRecord | undefined) => {
+      if (!picked) return;
+      const base: VttScene = { ...picked.scene, tokens: [] };
+      remoteSceneSavedRef.current = true; seedConfirmed(base);
+      sceneRef.current = base; setScene(base);
+      syncScenesList(base.id); void hydrateTokens(base);
+    };
+    const loadOnlineScenes = async () => {
+      try {
+        const [summariesRes, fullRes] = await Promise.all([
+          service.listCampaignScenes(activeCampaignId),
+          service.listScenes(activeCampaignId),
+        ]);
+        if (cancelled || epochRef.current !== epoch) return;
+        const fullById = new Map<string, VttSceneRecord>();
+        if (fullRes.ok) {
+          for (const r of fullRes.data) {
+            if (validateVttScene(r.scene).valid) fullById.set(r.scene.id, r);
+          }
+        }
+        remoteScenesRef.current.clear();
+        if (summariesRes.ok && summariesRes.data.length > 0) {
+          for (const sum of summariesRes.data) {
+            const full = fullById.get(sum.id);
+            const sceneObj = full ? { ...full.scene, name: sum.name } : createVttScene({ id: sum.id, name: sum.name });
+            if (!validateVttScene(sceneObj).valid) continue;
+            remoteScenesRef.current.set(sum.id, {
+              id: sum.id, campaignId: sum.campaignId, scene: sceneObj, isActive: sum.isActive, updatedAt: sum.updatedAt,
+            });
+          }
+          const loaded = Array.from(remoteScenesRef.current.values());
+          activateLoaded(loaded.find((r) => r.isActive) ?? loaded[0]);
+          return;
+        }
+        if (!fullRes.ok || fullById.size === 0) return;
+        for (const [id, r] of fullById) remoteScenesRef.current.set(id, r);
+        const recs = Array.from(fullById.values());
+        activateLoaded(recs.find((r) => r.isActive) ?? recs[0]);
+      } catch {
+        // Network/client throw during initial load leaves hook safely on bootstrapped scene.
+      }
+    };
+    void loadOnlineScenes();
+    return () => { cancelled = true; epochRef.current += 1; sceneSwitchSeqRef.current += 1; clearTimers(); inFlightRef.current = 0; setIsLive(false); if (sub.ok) void sub.data.unsubscribe(); if (pingSub.ok) void pingSub.data.unsubscribe(); };
   }, [activeCampaignId, configured, service, localStore, clearTimers, flushLocal, seedConfirmed, applyScene, syncScenesList, pushActivePing]);
 
   const nextTokenSeq = (id: string) => { const n = (tokenOpSeqRef.current.get(id) ?? 0) + 1; tokenOpSeqRef.current.set(id, n); return n; };
@@ -322,7 +366,7 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
 
   const defaultSceneName = useCallback((count: number) =>
     (tRef.current ? tRef.current('vtt.scenes.defaultName', { n: count + 1 }) : `Scene ${count + 1}`), []);
-  const selectScene = useCallback((sceneId: string) => {
+  const switchScene = useCallback((sceneId: string) => {
     if (sceneId === sceneRef.current.id) return;
     if (!isLiveRef.current || !activeCampaignId || !service) {
       const target = localScenesRef.current.find((s) => s.id === sceneId);
@@ -335,18 +379,24 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
     const rec = remoteScenesRef.current.get(sceneId);
     if (!rec) return;
     const prevScene = sceneRef.current;
-    clearMoveTimers();
-    remoteSceneSavedRef.current = true; confirmedMetaRef.current = rec.scene; confirmedTokensRef.current.clear();
-    sceneRef.current = rec.scene; setScene(rec.scene); syncScenesList(rec.scene.id);
+    const switchSeq = ++sceneSwitchSeqRef.current;
+    clearMoveTimers(); tokenOpSeqRef.current.clear();
+    const targetBase: VttScene = { ...rec.scene, tokens: [] };
+    remoteSceneSavedRef.current = true; confirmedMetaRef.current = targetBase; confirmedTokensRef.current.clear();
+    sceneRef.current = targetBase; setScene(targetBase); syncScenesList(targetBase.id);
     const epoch = epochRef.current;
     commitRemote(service.activateCampaignScene(activeCampaignId, sceneId), () => {
       if (epochRef.current !== epoch) return;
-      void service.listTokens(rec.scene.id).then((res) => {
-        if (epochRef.current !== epoch || sceneRef.current.id !== rec.scene.id || !res.ok) return;
-        const composed = createVttScene({ ...rec.scene, tokens: res.data.map((r) => r.token).filter((tok) => validateVttToken(tok).valid) });
+      for (const [id, r] of remoteScenesRef.current) {
+        remoteScenesRef.current.set(id, { ...r, isActive: id === sceneId });
+      }
+      syncScenesList(targetBase.id);
+      void service.listTokens(targetBase.id).then((res) => {
+        if (epochRef.current !== epoch || sceneRef.current.id !== targetBase.id || !res.ok) return;
+        const composed = createVttScene({ ...targetBase, tokens: res.data.map((r) => r.token).filter((tok) => validateVttToken(tok).valid) });
         seedConfirmed(composed); sceneRef.current = composed; setScene(composed);
       });
-    }, () => { sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); syncScenesList(prevScene.id); reportRollback(); });
+    }, () => { sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); syncScenesList(prevScene.id); reportRollback(); }, () => sceneSwitchSeqRef.current === switchSeq);
   }, [activeCampaignId, service, clearMoveTimers, seedConfirmed, scheduleLocalSave, syncScenesList, commitRemote, reportRollback]);
   const createScene = useCallback((name?: string) => {
     if (isLiveRef.current && roleRef.current === 'player') return;
@@ -361,12 +411,15 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
       return;
     }
     const prevScene = sceneRef.current;
-    clearMoveTimers();
+    const switchSeq = ++sceneSwitchSeqRef.current;
+    clearMoveTimers(); tokenOpSeqRef.current.clear();
     remoteScenesRef.current.set(created.id, { id: created.id, campaignId: activeCampaignId, scene: created, isActive: true, updatedAt: new Date().toISOString() });
     remoteSceneSavedRef.current = true; confirmedMetaRef.current = created; confirmedTokensRef.current.clear();
     sceneRef.current = created; setScene(created); syncScenesList(created.id);
     commitRemote(service.createCampaignScene(activeCampaignId, created, true), () => {}, () => {
-      remoteScenesRef.current.delete(created.id); sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); syncScenesList(prevScene.id); reportRollback();
+      remoteScenesRef.current.delete(created.id);
+      if (sceneSwitchSeqRef.current === switchSeq) { sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); }
+      syncScenesList(sceneRef.current.id); reportRollback();
     });
   }, [activeCampaignId, service, clearMoveTimers, defaultSceneName, seedConfirmed, scheduleLocalSave, syncScenesList, commitRemote, reportRollback]);
   const renameScene = useCallback((sceneId: string, name: string) => {
@@ -423,7 +476,8 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
       return;
     }
     const prevScene = sceneRef.current;
-    clearMoveTimers();
+    const switchSeq = ++sceneSwitchSeqRef.current;
+    clearMoveTimers(); tokenOpSeqRef.current.clear();
     remoteScenesRef.current.set(dup.id, { id: dup.id, campaignId: activeCampaignId, scene: dup, isActive: true, updatedAt: new Date().toISOString() });
     remoteSceneSavedRef.current = true; confirmedMetaRef.current = dup; confirmedTokensRef.current.clear();
     for (const tok of dup.tokens) confirmedTokensRef.current.set(tok.id, tok);
@@ -442,7 +496,9 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
       return res;
     };
     commitRemote(pushDup(), () => {}, () => {
-      remoteScenesRef.current.delete(dup.id); sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); syncScenesList(prevScene.id); reportRollback();
+      remoteScenesRef.current.delete(dup.id);
+      if (sceneSwitchSeqRef.current === switchSeq) { sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); }
+      syncScenesList(sceneRef.current.id); reportRollback();
     });
   }, [activeCampaignId, service, clearMoveTimers, seedConfirmed, scheduleLocalSave, syncScenesList, commitRemote, reportRollback]);
   const deleteScene = useCallback((sceneId: string) => {
@@ -459,42 +515,46 @@ export function useVttSync(params: UseVttSyncParams = {}): UseVttSyncResult {
     if (remoteScenesRef.current.size <= 1 || !remoteScenesRef.current.has(sceneId)) return;
     const prevRec = remoteScenesRef.current.get(sceneId)!;
     const prevScene = sceneRef.current;
-    clearMoveTimers();
+    const switchSeq = ++sceneSwitchSeqRef.current;
+    clearMoveTimers(); tokenOpSeqRef.current.clear();
     remoteScenesRef.current.delete(sceneId);
     const nextActive = sceneRef.current.id === sceneId ? Array.from(remoteScenesRef.current.values())[0].scene : null;
-    if (nextActive) { remoteSceneSavedRef.current = true; confirmedMetaRef.current = nextActive; confirmedTokensRef.current.clear(); sceneRef.current = nextActive; setScene(nextActive); }
+    const nextBase: VttScene | null = nextActive ? { ...nextActive, tokens: [] } : null;
+    if (nextBase) { remoteSceneSavedRef.current = true; confirmedMetaRef.current = nextBase; confirmedTokensRef.current.clear(); sceneRef.current = nextBase; setScene(nextBase); }
     syncScenesList(sceneRef.current.id);
     const epoch = epochRef.current;
     const runDelete = async () => {
       const del = await service.deleteCampaignScene(activeCampaignId, sceneId);
-      if (!del.ok || !nextActive) return del;
-      return service.activateCampaignScene(activeCampaignId, nextActive.id);
+      if (!del.ok || !nextBase) return del;
+      return service.activateCampaignScene(activeCampaignId, nextBase.id);
     };
     commitRemote(runDelete(), () => {
-      if (nextActive && epochRef.current === epoch) {
-        void service.listTokens(nextActive.id).then((res) => {
-          if (epochRef.current === epoch && sceneRef.current.id === nextActive.id && res.ok) {
-            const composed = createVttScene({ ...nextActive, tokens: res.data.map((r) => r.token).filter((tok) => validateVttToken(tok).valid) });
+      if (nextBase && epochRef.current === epoch) {
+        void service.listTokens(nextBase.id).then((res) => {
+          if (epochRef.current === epoch && sceneRef.current.id === nextBase.id && res.ok) {
+            const composed = createVttScene({ ...nextBase, tokens: res.data.map((r) => r.token).filter((tok) => validateVttToken(tok).valid) });
             seedConfirmed(composed); sceneRef.current = composed; setScene(composed);
           }
         });
       }
     }, () => {
-      remoteScenesRef.current.set(sceneId, prevRec); sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); syncScenesList(prevScene.id); reportRollback();
+      remoteScenesRef.current.set(sceneId, prevRec);
+      if (sceneSwitchSeqRef.current === switchSeq) { sceneRef.current = prevScene; setScene(prevScene); seedConfirmed(prevScene); }
+      syncScenesList(sceneRef.current.id); reportRollback();
     });
   }, [activeCampaignId, service, clearMoveTimers, seedConfirmed, scheduleLocalSave, syncScenesList, commitRemote, reportRollback]);
 
   return {
-    scene, scenes, isLive, syncState, syncNotice, activePings, flushLocal, moveToken,
+    scene, scenes, activeSceneId: scene.id, isLive, syncState, syncNotice, activePings, flushLocal, moveToken,
     addToken: useCallback((tok) => mutateToken(tok.id, (p) => addTokenModel(p, tok), 'upsert'), [mutateToken]),
     updateToken: useCallback((id, patch) => mutateToken(id, (p) => updateTokenModel(p, id, patch), 'upsert'), [mutateToken]),
     removeToken: useCallback((id) => mutateToken(id, (p) => removeTokenModel(p, id), 'delete'), [mutateToken]),
-    toggleTokenCondition: useCallback((id, cid) => mutateToken(id, (p) => toggleConditionModel(p, id, cid), 'upsert'), [mutateToken]),
+    toggleCondition: useCallback((id, cid) => mutateToken(id, (p) => toggleConditionModel(p, id, cid), 'upsert'), [mutateToken]),
     updateScene: useCallback((patch) => mutateScene((p) => updateSceneModel(p, patch)), [mutateScene]),
     upsertInitiative: useCallback((entry) => mutateScene((p) => upsertInitModel(p, entry)), [mutateScene]),
     removeInitiative: useCallback((id) => mutateScene((p) => removeInitModel(p, id)), [mutateScene]),
     advanceTurn: useCallback((delta = 1) => mutateScene((p) => advanceTurnModel(p, delta)), [mutateScene]),
-    selectScene, createScene, renameScene, duplicateScene, deleteScene,
+    switchScene, createScene, renameScene, duplicateScene, deleteScene,
     sendPing,
     updateFogOfWar,
     applyFogOp: useCallback((op) => updateFogOfWar((prev) => appendFogOp(prev, op)), [updateFogOfWar]),
