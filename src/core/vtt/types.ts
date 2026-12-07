@@ -1,4 +1,7 @@
 import type { VttFogOfWarState } from './fogOfWar.ts';
+import type { VttTokenConditionId } from './tokenConditions.ts';
+
+export type { VttTokenConditionId } from './tokenConditions.ts';
 
 export interface VttPoint {
   x: number;
@@ -32,6 +35,7 @@ export interface VttToken {
   hpCurrent?: number;
   hpMax?: number;
   isHidden: boolean;
+  conditions?: VttTokenConditionId[];
 }
 
 export interface VttInitiativeEntry {
@@ -69,6 +73,27 @@ export interface VttDistanceMeasurement {
   cells: number;
   units: number;
   chebyshevCells: number;
+}
+
+export type VttRulerSnapMode = 'free' | 'center' | 'corner';
+
+export interface VttPolylineMeasurement {
+  totalCells: number;
+  totalUnits: number;
+  segments: Array<{ cells: number; units: number }>;
+}
+
+export interface VttSceneSummary {
+  id: string;
+  campaignId: string;
+  name: string;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface VttLocalWorkspace {
+  activeSceneId: string;
+  scenes: VttScene[];
 }
 
 export interface VttValidationResult {

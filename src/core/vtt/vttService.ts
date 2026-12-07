@@ -4,9 +4,9 @@ import type { OnlineResult, RealtimeSubscriptionHandle } from '../online/types.t
 import { findDangerousKeyPath, isValidIsoDateTime } from '../sheetValidation.ts';
 import { validateFogOfWar, type VttFogOfWarState } from './fogOfWar.ts';
 import type {
-  VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttToken, VttTokenRecord,
+  VttPingEvent, VttRealtimeHandlers, VttScene, VttSceneRecord, VttSceneSummary, VttToken, VttTokenRecord,
 } from './types.ts';
-import { sanitizeVttBackgroundUrl, validateVttScene, validateVttToken, VTT_MAX_COORD } from './vttSceneModel.ts';
+import { createBlankVttScene, sanitizeVttBackgroundUrl, validateVttScene, validateVttToken, VTT_MAX_COORD } from './vttSceneModel.ts';
 
 const OFFLINE = { ok: false, offline: true, error: 'Online VTT sync is not configured.' } as const;
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
@@ -68,6 +68,7 @@ function parseTokenRow(row: unknown): { ok: true; record: VttTokenRecord } | { o
     ...(ownerUserId ? { ownerUserId } : {}),
     ...(p.hpCurrent !== undefined ? { hpCurrent: p.hpCurrent as number } : {}),
     ...(p.hpMax !== undefined ? { hpMax: p.hpMax as number } : {}),
+    ...(p.conditions !== undefined ? { conditions: p.conditions as VttToken['conditions'] } : {}),
   };
   const check = validateVttToken(candidate);
   return check.valid ? { ok: true, record: { id, campaignId, sceneId, ownerUserId, token: candidate, updatedAt } } : { ok: false, id, errors: check.errors };
@@ -87,7 +88,16 @@ const tokenToDbPayload = (t: VttToken): Record<string, unknown> => ({
   ...(t.sheetId !== undefined ? { sheetId: t.sheetId } : {}),
   ...(t.hpCurrent !== undefined ? { hpCurrent: t.hpCurrent } : {}),
   ...(t.hpMax !== undefined ? { hpMax: t.hpMax } : {}),
+  ...(t.conditions !== undefined ? { conditions: t.conditions } : {}),
 });
+
+function parseSceneSummaryRow(row: unknown): VttSceneSummary | null {
+  if (!isRecord(row) || findDangerousKeyPath(row)) return null;
+  const id = asStr(row.id), campaignId = asStr(row.campaign_id), name = asStr(row.name);
+  const isActive = asBool(row.is_active), updatedAt = asStr(row.updated_at);
+  if (!isShortStr(id, 128) || !isShortStr(campaignId, 128) || !isShortStr(name, 120) || isActive === null || !isShortStr(updatedAt, 64)) return null;
+  return { id, campaignId, name, isActive, updatedAt };
+}
 
 function toSingleResult<T>(parsed: { ok: true; record: T } | { ok: false; errors: string[] }, fallback: string): OnlineResult<T> {
   return parsed.ok ? { ok: true, data: parsed.record } : { ok: false, error: parsed.errors[0] ?? fallback };
@@ -106,6 +116,70 @@ export function createVttService(injectedClient?: SupabaseClient | null) {
         if (parsed.ok) out.push(parsed.record);
       }
       return { ok: true, data: out };
+    },
+    async listCampaignScenes(campaignId: string): Promise<OnlineResult<VttSceneSummary[]>> {
+      if (!client) return OFFLINE;
+      if (!isShortStr(campaignId, 128)) return { ok: false, error: 'Invalid campaign id.' };
+      const { data, error } = await client
+        .from('vtt_scenes')
+        .select('id, campaign_id, name, is_active, updated_at')
+        .eq('campaign_id', campaignId)
+        .order('updated_at', { ascending: false });
+      if (error) return { ok: false, error: error.message };
+      const out: VttSceneSummary[] = [];
+      for (const row of Array.isArray(data) ? data : []) {
+        const parsed = parseSceneSummaryRow(row);
+        if (parsed) out.push(parsed);
+      }
+      return { ok: true, data: out };
+    },
+    async createCampaignScene(campaignId: string, sceneOrName: VttScene | string, isActive = false): Promise<OnlineResult<VttSceneRecord>> {
+      if (!client) return OFFLINE;
+      if (!isShortStr(campaignId, 128)) return { ok: false, error: 'Invalid campaign id.' };
+      if (typeof sceneOrName === 'string' && !isShortStr(sceneOrName, 120)) return { ok: false, error: 'Invalid scene name.' };
+      const scene = typeof sceneOrName === 'string' ? createBlankVttScene(sceneOrName) : sceneOrName;
+      const check = validateVttScene(scene);
+      if (!check.valid) return { ok: false, error: `Invalid VTT scene: ${check.errors[0] ?? 'validation failed'}` };
+      const { data, error } = await client.from('vtt_scenes').insert({
+        id: scene.id, campaign_id: campaignId, name: scene.name.trim(), config: sceneToDbConfig(scene),
+        ...(scene.fogOfWar ? { fog_of_war: scene.fogOfWar } : {}),
+        is_active: false, updated_at: new Date().toISOString(),
+      }).select().single();
+      if (error) return { ok: false, error: error.message };
+      const parsed = parseSceneRow(data);
+      if (!parsed.ok) return { ok: false, error: parsed.errors[0] ?? 'Invalid scene response.' };
+      if (isActive) {
+        const rpcRes = await client.rpc('activate_vtt_scene', { p_campaign_id: campaignId, p_scene_id: parsed.record.id });
+        if (rpcRes.error) return { ok: false, error: rpcRes.error.message };
+        return { ok: true, data: { ...parsed.record, isActive: true } };
+      }
+      return { ok: true, data: parsed.record };
+    },
+    async renameCampaignScene(campaignId: string, sceneId: string, name: string): Promise<OnlineResult<VttSceneRecord>> {
+      if (!client) return OFFLINE;
+      if (!isShortStr(campaignId, 128) || !isShortStr(sceneId, 128) || !isShortStr(name, 120)) {
+        return { ok: false, error: 'Invalid scene rename input.' };
+      }
+      const { data, error } = await client
+        .from('vtt_scenes')
+        .update({ name: name.trim(), updated_at: new Date().toISOString() })
+        .eq('id', sceneId)
+        .eq('campaign_id', campaignId)
+        .select()
+        .single();
+      return error ? { ok: false, error: error.message } : toSingleResult(parseSceneRow(data), 'Invalid scene response.');
+    },
+    async deleteCampaignScene(campaignId: string, sceneId: string): Promise<OnlineResult<null>> {
+      if (!client) return OFFLINE;
+      if (!isShortStr(campaignId, 128) || !isShortStr(sceneId, 128)) return { ok: false, error: 'Invalid scene delete input.' };
+      const { error } = await client.from('vtt_scenes').delete().eq('id', sceneId).eq('campaign_id', campaignId);
+      return error ? { ok: false, error: error.message } : { ok: true, data: null };
+    },
+    async activateCampaignScene(campaignId: string, sceneId: string): Promise<OnlineResult<null>> {
+      if (!client) return OFFLINE;
+      if (!isShortStr(campaignId, 128) || !isShortStr(sceneId, 128)) return { ok: false, error: 'Invalid scene activation input.' };
+      const { error } = await client.rpc('activate_vtt_scene', { p_campaign_id: campaignId, p_scene_id: sceneId });
+      return error ? { ok: false, error: error.message } : { ok: true, data: null };
     },
     async upsertScene(campaignId: string, scene: VttScene, isActive = false): Promise<OnlineResult<VttSceneRecord>> {
       if (!client) return OFFLINE;

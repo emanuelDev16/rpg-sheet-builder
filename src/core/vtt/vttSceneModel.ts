@@ -2,7 +2,8 @@ import { sanitizeUrl } from '../pureHtmlExporter.ts';
 import { findDangerousKeyPath } from '../sheetValidation.ts';
 import { clampGridSize, snapWorldToGrid, VTT_DEFAULT_GRID_SIZE, VTT_MAX_GRID_SIZE, VTT_MIN_GRID_SIZE } from './camera.ts';
 import { cloneFogOfWar, validateFogOfWar } from './fogOfWar.ts';
-import type { VttInitiativeEntry, VttScene, VttToken, VttValidationResult } from './types.ts';
+import { isValidTokenConditionId, VTT_MAX_TOKEN_CONDITIONS } from './tokenConditions.ts';
+import type { VttInitiativeEntry, VttScene, VttToken, VttTokenConditionId, VttValidationResult } from './types.ts';
 
 export const VTT_MAX_TOKENS = 100, VTT_MAX_INITIATIVE = 50, VTT_MAX_COORD = 1e9;
 export const VTT_MAX_HTTPS_URL_LENGTH = 2048, VTT_MAX_DATA_URL_LENGTH = 512_000, VTT_MAX_SCENE_DIMENSION = 100_000;
@@ -17,6 +18,19 @@ const dedupeById = <T extends { id: string }>(items: T[]): T[] => {
   const seen = new Set<string>();
   return items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)));
 };
+const cloneToken = (t: VttToken): VttToken => ({
+  ...t,
+  ...(Array.isArray(t.conditions) ? { conditions: [...t.conditions] } : {}),
+});
+export function makeVttUuid(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
+  const b = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') globalThis.crypto.getRandomValues(b);
+  else for (let i = 0; i < 16; i += 1) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 function resolveActiveTurnIndex(prev: VttInitiativeEntry[], prevIdx: number, next: VttInitiativeEntry[]): number {
   if (next.length === 0) return 0;
   const activeId = prev[prevIdx]?.id;
@@ -63,6 +77,18 @@ export function validateVttToken(raw: unknown): VttValidationResult {
   if (r.ownerUserId !== undefined && !isNonEmptyStr(r.ownerUserId, 128)) errors.push('Token ownerUserId is invalid.');
   if (r.hpCurrent !== undefined && !isFiniteNum(r.hpCurrent)) errors.push('Token hpCurrent must be finite.');
   if (r.hpMax !== undefined && (!isFiniteNum(r.hpMax) || r.hpMax < 0)) errors.push('Token hpMax is invalid.');
+  if (r.conditions !== undefined) {
+    if (!Array.isArray(r.conditions)) errors.push('Token conditions must be an array.');
+    else if (r.conditions.length > VTT_MAX_TOKEN_CONDITIONS) errors.push(`Token exceeds max ${VTT_MAX_TOKEN_CONDITIONS} conditions.`);
+    else {
+      const seen = new Set<string>();
+      for (const c of r.conditions) {
+        if (!isValidTokenConditionId(c)) { errors.push('Token contains invalid condition.'); break; }
+        if (seen.has(c)) { errors.push('Token contains duplicate condition.'); break; }
+        seen.add(c);
+      }
+    }
+  }
   return { valid: errors.length === 0, errors };
 }
 
@@ -123,7 +149,7 @@ function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
 }
 
 export function createVttScene(partial?: Partial<VttScene>): VttScene {
-  const tokens = Array.isArray(partial?.tokens) ? dedupeById(partial.tokens.filter((t) => validateVttToken(t).valid)).slice(0, VTT_MAX_TOKENS).map((t) => ({ ...t })) : [];
+  const tokens = Array.isArray(partial?.tokens) ? dedupeById(partial.tokens.filter((t) => validateVttToken(t).valid)).slice(0, VTT_MAX_TOKENS).map(cloneToken) : [];
   const initiative = Array.isArray(partial?.initiative) ? dedupeById(partial.initiative.filter((e) => validateVttInitiativeEntry(e).valid)).slice(0, VTT_MAX_INITIATIVE).map((e) => ({ ...e })) : [];
   const bg = sanitizeVttBackgroundUrl(partial?.backgroundUrl);
   const activeTurnIndex = initiative.length > 0 && Number.isInteger(partial?.activeTurnIndex)
@@ -149,14 +175,28 @@ export function updateVttScene(scene: VttScene, patch: Partial<Omit<VttScene, 'i
 export function addToken(scene: VttScene, token: VttToken): VttScene {
   if (!validateVttToken(token).valid) return scene;
   const idx = scene.tokens.findIndex((t) => t.id === token.id);
-  if (idx >= 0) return { ...scene, tokens: scene.tokens.map((t, i) => (i === idx ? { ...token } : t)) };
-  return scene.tokens.length >= VTT_MAX_TOKENS ? scene : { ...scene, tokens: [...scene.tokens, { ...token }] };
+  if (idx >= 0) return { ...scene, tokens: scene.tokens.map((t, i) => (i === idx ? cloneToken(token) : t)) };
+  return scene.tokens.length >= VTT_MAX_TOKENS ? scene : { ...scene, tokens: [...scene.tokens, cloneToken(token)] };
 }
 export function updateToken(scene: VttScene, tokenId: string, patch: Partial<Omit<VttToken, 'id'>>): VttScene {
   const idx = scene.tokens.findIndex((t) => t.id === tokenId);
   if (idx < 0) return scene;
-  const candidate: VttToken = { ...scene.tokens[idx], ...patch, id: tokenId };
+  const candidate = cloneToken({ ...scene.tokens[idx], ...patch, id: tokenId });
   return validateVttToken(candidate).valid ? { ...scene, tokens: scene.tokens.map((t, i) => (i === idx ? candidate : t)) } : scene;
+}
+export function toggleTokenCondition(scene: VttScene, tokenId: string, conditionId: VttTokenConditionId): VttScene {
+  if (!isValidTokenConditionId(conditionId)) return scene;
+  const target = scene.tokens.find((t) => t.id === tokenId);
+  if (!target) return scene;
+  const current = Array.from(new Set((Array.isArray(target.conditions) ? target.conditions : []).filter(isValidTokenConditionId))).slice(0, VTT_MAX_TOKEN_CONDITIONS);
+  const has = current.includes(conditionId);
+  if (!has && current.length >= VTT_MAX_TOKEN_CONDITIONS) return scene;
+  const nextConditions = has ? current.filter((c) => c !== conditionId) : [...current, conditionId];
+  return updateToken(scene, tokenId, { conditions: nextConditions });
+}
+export function createBlankVttScene(name = 'Battlemap'): VttScene {
+  const cleanName = typeof name === 'string' && name.trim().length > 0 ? name.trim().slice(0, 120) : 'Battlemap';
+  return createVttScene({ id: makeVttUuid(), name: cleanName });
 }
 export function moveToken(scene: VttScene, tokenId: string, x: number, y: number, snap = false): VttScene {
   if (!isCoord(x) || !isCoord(y)) return scene;
