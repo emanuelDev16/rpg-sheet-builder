@@ -1,7 +1,9 @@
 import type { VttFogOfWarState } from './fogOfWar.ts';
 import type { VttTokenConditionId } from './tokenConditions.ts';
+import type { VttDistanceMetric } from './vttSystemRules.ts';
 
 export type { VttTokenConditionId } from './tokenConditions.ts';
+export type { VttDistanceMetric, VttSystemScope } from './vttSystemRules.ts';
 
 export interface VttPoint {
   x: number;
@@ -20,6 +22,7 @@ export interface VttGridConfig {
   gridVisible: boolean;
   unitsPerCell: number;
   unitLabel: string;
+  distanceMetric?: VttDistanceMetric;
 }
 
 export interface VttToken {

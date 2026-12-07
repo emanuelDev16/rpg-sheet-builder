@@ -4,6 +4,7 @@ import { clampGridSize, snapWorldToGrid, VTT_DEFAULT_GRID_SIZE, VTT_MAX_GRID_SIZ
 import { cloneFogOfWar, validateFogOfWar } from './fogOfWar.ts';
 import { isValidTokenConditionId, VTT_MAX_TOKEN_CONDITIONS } from './tokenConditions.ts';
 import type { VttInitiativeEntry, VttScene, VttToken, VttTokenConditionId, VttValidationResult } from './types.ts';
+import { isValidVttDistanceMetric } from './vttSystemRules.ts';
 
 export const VTT_MAX_TOKENS = 100, VTT_MAX_INITIATIVE = 50, VTT_MAX_COORD = 1e9;
 export const VTT_MAX_HTTPS_URL_LENGTH = 2048, VTT_MAX_DATA_URL_LENGTH = 512_000, VTT_MAX_SCENE_DIMENSION = 100_000;
@@ -115,6 +116,7 @@ export function validateVttScene(raw: unknown): VttValidationResult {
   if (typeof r.gridVisible !== 'boolean') errors.push('Scene gridVisible must be boolean.');
   if (!isPosBound(r.unitsPerCell, 10_000)) errors.push('Scene unitsPerCell is invalid.');
   if (!isNonEmptyStr(r.unitLabel, 16)) errors.push('Scene unitLabel is invalid.');
+  if (r.distanceMetric !== undefined && !isValidVttDistanceMetric(r.distanceMetric)) errors.push('Scene distanceMetric is invalid.');
   if (!isPosBound(r.width, VTT_MAX_SCENE_DIMENSION)) errors.push('Scene width is invalid.');
   if (!isPosBound(r.height, VTT_MAX_SCENE_DIMENSION)) errors.push('Scene height is invalid.');
   if (r.backgroundUrl !== undefined && sanitizeVttBackgroundUrl(r.backgroundUrl) === null) errors.push('Scene backgroundUrl is unsafe or invalid.');
@@ -135,6 +137,9 @@ const DEFAULT_SCENE: VttScene = {
 };
 
 function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
+  const distanceMetric = src && 'distanceMetric' in src
+    ? (isValidVttDistanceMetric(src.distanceMetric) ? src.distanceMetric : base.distanceMetric)
+    : base.distanceMetric;
   return {
     ...base,
     name: isNonEmptyStr(src?.name, 120) ? src.name : base.name,
@@ -143,6 +148,7 @@ function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
     gridVisible: typeof src?.gridVisible === 'boolean' ? src.gridVisible : base.gridVisible,
     unitsPerCell: isPosBound(src?.unitsPerCell, 10_000) ? src.unitsPerCell : base.unitsPerCell,
     unitLabel: isNonEmptyStr(src?.unitLabel, 16) ? src.unitLabel : base.unitLabel,
+    ...(distanceMetric !== undefined ? { distanceMetric } : {}),
     width: isPosBound(src?.width, VTT_MAX_SCENE_DIMENSION) ? src.width : base.width,
     height: isPosBound(src?.height, VTT_MAX_SCENE_DIMENSION) ? src.height : base.height,
   };

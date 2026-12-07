@@ -3,20 +3,26 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { IDBFactory } from 'fake-indexeddb';
 import fc from 'fast-check';
 import { getFuzzOptions } from '../fuzzConfig.ts';
-import { measurePolylineDistance, snapRulerPoint } from './camera.ts';
+import { createTranslator } from '../i18n.ts';
+import { measureGridDistance, measurePolylineDistance, snapRulerPoint } from './camera.ts';
 import {
-  getTokenConditionDef, isValidTokenConditionId, VTT_MAX_TOKEN_CONDITIONS, VTT_TOKEN_CONDITIONS,
+  getTokenConditionDef, getTokenConditionsForSystem, isValidTokenConditionId,
+  VTT_MAX_TOKEN_CONDITIONS, VTT_TOKEN_CONDITIONS,
 } from './tokenConditions.ts';
-import type { VttPoint, VttToken, VttTokenConditionId } from './types.ts';
+import type { VttDistanceMetric, VttPoint, VttToken, VttTokenConditionId } from './types.ts';
 import {
   clearLocalVttScene, loadLocalVttScene, loadLocalVttWorkspace, makeVttUuid,
   saveLocalVttScene, saveLocalVttWorkspace, VTT_LOCAL_DB_NAME, VTT_LOCAL_DB_VERSION,
   VTT_LOCAL_DEFAULT_KEY, VTT_LOCAL_STORAGE_PREFIX, VTT_LOCAL_STORE_NAME, VTT_MAX_LOCAL_SCENES,
 } from './vttLocalStore.ts';
 import {
-  addToken, createBlankVttScene, createVttScene, toggleTokenCondition, updateToken, validateVttToken,
+  addToken, createBlankVttScene, createVttScene, toggleTokenCondition, updateToken,
+  updateVttScene, validateVttScene, validateVttToken,
 } from './vttSceneModel.ts';
 import { createVttService } from './vttService.ts';
+import {
+  getCyberpunkRangeBand, getVttSystemProfile, isValidVttDistanceMetric, VTT_DISTANCE_METRICS,
+} from './vttSystemRules.ts';
 
 const FUZZ_OPTS = getFuzzOptions(20261206, 200);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -35,19 +41,31 @@ function makeStorageStub() {
 describe('VTT v5.2 Pure Core', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('exposes immutable 10-condition catalog and validates/toggles token conditions', () => {
-    expect(VTT_TOKEN_CONDITIONS).toHaveLength(10);
+  it('exposes immutable 24-condition catalog (preserving legacy 10) and validates/toggles token conditions', () => {
+    expect(VTT_TOKEN_CONDITIONS).toHaveLength(24);
     expect(Object.isFrozen(VTT_TOKEN_CONDITIONS)).toBe(true);
     expect(Object.isFrozen(VTT_TOKEN_CONDITIONS[0])).toBe(true);
-    expect(VTT_TOKEN_CONDITIONS.map((c) => [c.id, c.glyph])).toEqual([
+    expect(Object.isFrozen(VTT_TOKEN_CONDITIONS[0].systems)).toBe(true);
+    expect(new Set(VTT_TOKEN_CONDITIONS.map((c) => c.id)).size).toBe(24);
+    expect(new Set(VTT_TOKEN_CONDITIONS.map((c) => c.glyph)).size).toBe(24);
+    for (const lang of ['pt-BR', 'en', 'es'] as const) {
+      const tr = createTranslator(lang);
+      for (const c of VTT_TOKEN_CONDITIONS) {
+        expect(tr(c.i18nKey).trim().length).toBeGreaterThan(0);
+      }
+    }
+    expect(VTT_TOKEN_CONDITIONS.slice(0, 10).map((c) => [c.id, c.glyph])).toEqual([
       ['impaired', '!'], ['frenzy', '▲'], ['prone', '↓'], ['concentrating', '◎'], ['stunned', '★'],
       ['bleeding', '◆'], ['poisoned', '☠'], ['invisible', '◌'], ['marked', '⌖'], ['grappled', '⚓'],
     ]);
     expect(getTokenConditionDef('frenzy')).toMatchObject({ id: 'frenzy', tone: 'danger', i18nKey: 'vtt.cond.frenzy' });
+    expect(getTokenConditionDef('torpor')).toMatchObject({ id: 'torpor', tone: 'danger', systems: ['wod'] });
     expect(() => getTokenConditionDef('bogus' as VttTokenConditionId)).toThrow();
     expect(isValidTokenConditionId('impaired')).toBe(true);
+    expect(isValidTokenConditionId('mortally_wounded')).toBe(true);
     expect(isValidTokenConditionId('__proto__')).toBe(false);
     expect(validateVttToken(makeTok('legacy')).valid).toBe(true);
+    expect(validateVttToken(makeTok('new-conds', { conditions: ['torpor', 'paralyzed', 'mortally_wounded', 'in_cover'] })).valid).toBe(true);
 
     let scene = addToken(createBlankVttScene('  Dockside  '), makeTok('t1'));
     expect(scene.id).toMatch(UUID_RE);
@@ -195,5 +213,159 @@ describe('VTT v5.2 Pure Core', () => {
 
     rpc.mockResolvedValueOnce({ data: null, error: { message: 'Only the campaign GM can activate scenes' } as never });
     expect(await svc.activateCampaignScene('c1', s1.id)).toEqual({ ok: false, error: 'Only the campaign GM can activate scenes' });
+  });
+
+  it('resolves VTT system profiles and Cyberpunk RED DV range bands', () => {
+    expect(getVttSystemProfile('dnd5e')).toEqual({
+      defaultUnitsPerCell: 5, defaultUnitLabel: 'ft', defaultMetric: 'chebyshev',
+      conditionScope: 'dnd5e', initiativeMode: 'numeric',
+    });
+    expect(getVttSystemProfile('cyberpunk')).toEqual({
+      defaultUnitsPerCell: 2, defaultUnitLabel: 'm', defaultMetric: 'euclidean',
+      conditionScope: 'cyberpunk', initiativeMode: 'numeric',
+    });
+    expect(getVttSystemProfile('wod', 'storyteller-v20').initiativeMode).toBe('numeric');
+    expect(getVttSystemProfile('wod-v20')).toMatchObject({ defaultUnitsPerCell: 2, defaultUnitLabel: 'm', defaultMetric: 'euclidean', conditionScope: 'wod', initiativeMode: 'numeric' });
+    expect(getVttSystemProfile('wod', 'vampire-v5')).toMatchObject({ conditionScope: 'wod', initiativeMode: 'narrative' });
+    expect(getVttSystemProfile('wod', 'vampire_v5').initiativeMode).toBe('narrative');
+    expect(getVttSystemProfile('wod-v5').initiativeMode).toBe('narrative');
+    expect(getVttSystemProfile(undefined, 'vampire-v5').initiativeMode).toBe('narrative');
+    expect(getVttSystemProfile(undefined, 'storyteller-v20')).toMatchObject({ conditionScope: 'wod', initiativeMode: 'numeric' });
+    expect(getVttSystemProfile('unknown')).toEqual({
+      defaultUnitsPerCell: 5, defaultUnitLabel: 'ft', defaultMetric: 'euclidean',
+      conditionScope: 'all', initiativeMode: 'numeric',
+    });
+
+    const bandCases: Array<[number, string]> = [
+      [-1, '0-6m'], [0, '0-6m'], [6, '0-6m'], [6.1, '7-12m'], [7, '7-12m'], [12, '7-12m'],
+      [12.1, '13-25m'], [13, '13-25m'], [25, '13-25m'], [25.1, '26-50m'], [26, '26-50m'], [50, '26-50m'],
+      [50.1, '51-100m'], [51, '51-100m'], [100, '51-100m'], [100.1, '101m+'], [101, '101m+'],
+      [Number.POSITIVE_INFINITY, '101m+'], [Number.NaN, '0-6m'],
+    ];
+    for (const [meters, band] of bandCases) expect(getCyberpunkRangeBand(meters)).toBe(band);
+  });
+
+  it('measures chebyshev and alternating-5-10-5 distances with diagonal parity across polylines', () => {
+    expect(measureGridDistance(0, 0, 128, 128, 64, 5, 'chebyshev')).toMatchObject({ cells: 2, units: 10, chebyshevCells: 2 });
+    expect(measureGridDistance(0, 0, 64, 64, 64, 5, 'alternating-5-10-5')).toMatchObject({ cells: 1, units: 5 });
+    expect(measureGridDistance(0, 0, 128, 128, 64, 5, 'alternating-5-10-5')).toMatchObject({ cells: 3, units: 15 });
+    expect(measureGridDistance(0, 0, 192, 192, 64, 5, 'alternating-5-10-5')).toMatchObject({ cells: 4, units: 20 });
+
+    const twoDiags = measurePolylineDistance(
+      [{ x: 0, y: 0 }, { x: 64, y: 64 }, { x: 128, y: 128 }],
+      64, 5, 'alternating-5-10-5',
+    );
+    expect(twoDiags.segments).toEqual([{ cells: 1, units: 5 }, { cells: 2, units: 10 }]);
+    expect(twoDiags.totalCells).toBe(3);
+    expect(twoDiags.totalUnits).toBe(15);
+
+    const mixedPath = measurePolylineDistance(
+      [{ x: 0, y: 0 }, { x: 64, y: 64 }, { x: 128, y: 64 }, { x: 192, y: 128 }, { x: 256, y: 192 }],
+      64, 5, 'alternating-5-10-5',
+    );
+    expect(mixedPath.segments).toEqual([
+      { cells: 1, units: 5 }, { cells: 1, units: 5 }, { cells: 2, units: 10 }, { cells: 1, units: 5 },
+    ]);
+    expect(mixedPath.totalCells).toBe(5);
+    expect(mixedPath.totalUnits).toBe(25);
+
+    const ptArb = fc.record({
+      x: fc.double({ min: -1e5, max: 1e5, noNaN: true, noDefaultInfinity: true }),
+      y: fc.double({ min: -1e5, max: 1e5, noNaN: true, noDefaultInfinity: true }),
+    });
+    fc.assert(fc.property(
+      ptArb, ptArb, ptArb,
+      fc.double({ min: 20, max: 200, noNaN: true, noDefaultInfinity: true }),
+      fc.double({ min: 1, max: 50, noNaN: true, noDefaultInfinity: true }),
+      fc.constantFrom<VttDistanceMetric>(...VTT_DISTANCE_METRICS),
+      (a, b, c, gs, upc, metric) => {
+        const res = measurePolylineDistance([a, b, c], gs, upc, metric);
+        expect(Number.isFinite(res.totalCells) && res.totalCells >= 0).toBe(true);
+        expect(Number.isFinite(res.totalUnits) && res.totalUnits >= 0).toBe(true);
+        if (metric === 'alternating-5-10-5') {
+          const cheb = measurePolylineDistance([a, b, c], gs, upc, 'chebyshev');
+          expect(res.totalCells).toBeGreaterThanOrEqual(cheb.totalCells - 1e-9);
+        }
+      },
+    ), FUZZ_OPTS);
+  });
+
+  it('preserves distanceMetric backwards-compatibly in scene validation, updates, and vttService persistence', async () => {
+    const legacy = createVttScene({ id: 'legacy-sc', name: 'Legacy' });
+    expect(legacy.distanceMetric).toBeUndefined();
+    expect(validateVttScene(legacy).valid).toBe(true);
+
+    const dndScene = createVttScene({ id: 'dnd-sc', name: 'Dungeon', distanceMetric: 'alternating-5-10-5' });
+    expect(dndScene.distanceMetric).toBe('alternating-5-10-5');
+    expect(validateVttScene(dndScene).valid).toBe(true);
+    expect(updateVttScene(dndScene, { distanceMetric: 'chebyshev' }).distanceMetric).toBe('chebyshev');
+    expect(updateVttScene(dndScene, { name: 'Vault' }).distanceMetric).toBe('alternating-5-10-5');
+    expect(updateVttScene(dndScene, { distanceMetric: 'bogus' as unknown as VttDistanceMetric }).distanceMetric).toBe('alternating-5-10-5');
+
+    expect(isValidVttDistanceMetric('chebyshev')).toBe(true);
+    expect(isValidVttDistanceMetric('manhattan')).toBe(false);
+    expect(isValidVttDistanceMetric(123)).toBe(false);
+    expect(validateVttScene({ ...legacy, distanceMetric: 'manhattan' as unknown as VttDistanceMetric }).valid).toBe(false);
+    expect(validateVttScene({ ...legacy, distanceMetric: 123 as unknown as VttDistanceMetric }).valid).toBe(false);
+    expect(validateVttScene({ ...legacy, distanceMetric: null as unknown as VttDistanceMetric }).valid).toBe(false);
+    expect(validateVttScene({ ...legacy, distanceMetric: {} as unknown as VttDistanceMetric }).valid).toBe(false);
+
+    const storedRow = {
+      id: 'dnd-sc', campaign_id: 'c1', name: 'Dungeon', is_active: true, updated_at: '2026-12-07T10:00:00Z',
+      config: {
+        gridSize: 64, gridColor: '#888888', gridVisible: true, unitsPerCell: 5, unitLabel: 'ft',
+        distanceMetric: 'alternating-5-10-5', width: 2048, height: 2048, initiative: [], activeTurnIndex: 0,
+      },
+    };
+    const upsertCalls: Array<Record<string, unknown>> = [];
+    const builder = {
+      select: vi.fn(() => builder),
+      upsert: vi.fn((payload: Record<string, unknown>) => { upsertCalls.push(payload); return builder; }),
+      eq: vi.fn(() => builder),
+      order: vi.fn(async () => ({ data: [{ ...storedRow, config: { ...storedRow.config, distanceMetric: 'bogus' } }, storedRow], error: null })),
+      single: vi.fn(async () => ({ data: storedRow, error: null })),
+    };
+    const svc = createVttService({ from: vi.fn(() => builder) } as unknown as SupabaseClient);
+
+    const upserted = await svc.upsertScene('c1', dndScene, true);
+    expect(upserted.ok && upserted.data.scene.distanceMetric).toBe('alternating-5-10-5');
+    expect((upsertCalls[0]?.config as Record<string, unknown>)?.distanceMetric).toBe('alternating-5-10-5');
+
+    const listed = await svc.listScenes('c1');
+    expect(listed.ok && listed.data).toHaveLength(1);
+    expect(listed.ok && listed.data[0].scene.distanceMetric).toBe('alternating-5-10-5');
+
+    const tokScene = toggleTokenCondition(addToken(dndScene, makeTok('t1')), 't1', 'torpor');
+    expect(tokScene.tokens[0].conditions).toEqual(['torpor']);
+  });
+
+  it('filters token conditions by system scope cleanly', () => {
+    const dndIds = getTokenConditionsForSystem('dnd5e').map((c) => c.id);
+    for (const srd of [
+      'blinded', 'charmed', 'deafened', 'frightened', 'grappled', 'incapacitated', 'invisible',
+      'paralyzed', 'petrified', 'poisoned', 'prone', 'restrained', 'stunned', 'unconscious',
+    ] as const) expect(dndIds).toContain(srd);
+    expect(dndIds).not.toContain('frenzy');
+    expect(dndIds).not.toContain('torpor');
+    expect(dndIds).not.toContain('seriously_wounded');
+    expect(dndIds).not.toContain('in_cover');
+
+    const redIds = getTokenConditionsForSystem('cyberpunk').map((c) => c.id);
+    for (const red of ['bleeding', 'seriously_wounded', 'mortally_wounded', 'in_cover', 'suppressed'] as const) {
+      expect(redIds).toContain(red);
+    }
+    expect(redIds).not.toContain('frenzy');
+    expect(redIds).not.toContain('torpor');
+    expect(redIds).not.toContain('paralyzed');
+    expect(redIds).not.toContain('concentrating');
+
+    const wodIds = getTokenConditionsForSystem('wod').map((c) => c.id);
+    for (const wod of ['impaired', 'frenzy', 'torpor', 'bleeding', 'invisible'] as const) expect(wodIds).toContain(wod);
+    expect(wodIds).not.toContain('paralyzed');
+    expect(wodIds).not.toContain('concentrating');
+    expect(wodIds).not.toContain('seriously_wounded');
+    expect(wodIds).not.toContain('in_cover');
+
+    expect(getTokenConditionsForSystem('all')).toHaveLength(24);
   });
 });

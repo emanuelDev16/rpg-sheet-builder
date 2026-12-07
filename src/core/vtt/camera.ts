@@ -1,4 +1,6 @@
-import type { VttCamera, VttDistanceMeasurement, VttPoint, VttPolylineMeasurement, VttRulerSnapMode } from './types.ts';
+import type {
+  VttCamera, VttDistanceMeasurement, VttDistanceMetric, VttPoint, VttPolylineMeasurement, VttRulerSnapMode,
+} from './types.ts';
 
 export const VTT_MIN_ZOOM = 0.25;
 export const VTT_MAX_ZOOM = 4.0;
@@ -70,6 +72,8 @@ export function snapWorldToGrid(
   };
 }
 
+const extraAltDiagonals = (diagonals: number): number => Math.floor(diagonals / 2 + 1e-9);
+
 export function measureGridDistance(
   ax: number,
   ay: number,
@@ -77,18 +81,26 @@ export function measureGridDistance(
   by: number,
   gridSize = VTT_DEFAULT_GRID_SIZE,
   unitsPerCell = 5,
+  metric: VttDistanceMetric = 'euclidean',
 ): VttDistanceMeasurement {
   const g = clampGridSize(gridSize);
   const upc = Number.isFinite(unitsPerCell) && unitsPerCell > 0 ? unitsPerCell : 5;
   const dx = bx - ax;
   const dy = by - ay;
   const worldDistance = Math.hypot(dx, dy);
-  const cells = worldDistance / g;
+  const dxCells = Math.abs(dx) / g;
+  const dyCells = Math.abs(dy) / g;
+  const chebyshevCells = Math.max(dxCells, dyCells);
+  const cells = metric === 'chebyshev'
+    ? chebyshevCells
+    : metric === 'alternating-5-10-5'
+      ? chebyshevCells + extraAltDiagonals(Math.min(dxCells, dyCells))
+      : worldDistance / g;
   return {
     worldDistance,
     cells,
     units: cells * upc,
-    chebyshevCells: Math.max(Math.abs(dx), Math.abs(dy)) / g,
+    chebyshevCells,
   };
 }
 
@@ -111,6 +123,7 @@ export function measurePolylineDistance(
   points: readonly VttPoint[],
   gridSize = VTT_DEFAULT_GRID_SIZE,
   unitsPerCell = 5,
+  metric: VttDistanceMetric = 'euclidean',
 ): VttPolylineMeasurement {
   if (!Array.isArray(points) || points.length < 2) {
     return { totalCells: 0, totalUnits: 0, segments: [] };
@@ -120,12 +133,28 @@ export function measurePolylineDistance(
   const segments: Array<{ cells: number; units: number }> = [];
   let totalCells = 0;
   let totalUnits = 0;
+  let priorDiagonals = 0;
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1], b = points[i];
-    const d = measureGridDistance(clampRulerCoord(a?.x), clampRulerCoord(a?.y), clampRulerCoord(b?.x), clampRulerCoord(b?.y), g, upc);
-    segments.push({ cells: d.cells, units: d.units });
-    totalCells += d.cells;
-    totalUnits += d.units;
+    const ax = clampRulerCoord(a?.x), ay = clampRulerCoord(a?.y);
+    const bx = clampRulerCoord(b?.x), by = clampRulerCoord(b?.y);
+    let cells: number;
+    let units: number;
+    if (metric === 'alternating-5-10-5') {
+      const dxCells = Math.abs(bx - ax) / g;
+      const dyCells = Math.abs(by - ay) / g;
+      const nextDiagonals = priorDiagonals + Math.min(dxCells, dyCells);
+      cells = Math.max(dxCells, dyCells) + (extraAltDiagonals(nextDiagonals) - extraAltDiagonals(priorDiagonals));
+      priorDiagonals = nextDiagonals;
+      units = cells * upc;
+    } else {
+      const d = measureGridDistance(ax, ay, bx, by, g, upc, metric);
+      cells = d.cells;
+      units = d.units;
+    }
+    segments.push({ cells, units });
+    totalCells += cells;
+    totalUnits += units;
   }
   return { totalCells, totalUnits, segments };
 }
