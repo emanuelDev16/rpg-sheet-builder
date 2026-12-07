@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { readActiveVttSceneFromIdb } from './vttIdbHelper';
 
 async function waitForFogInIdb(
   page: Page,
@@ -7,39 +8,13 @@ async function waitForFogInIdb(
 ): Promise<void> {
   await expect
     .poll(
-      async () =>
-        page.evaluate(
-          async ({ enabled, defaultCovered }) =>
-            new Promise<boolean>((resolve) => {
-              const req = indexedDB.open('gridsheet-vtt-db');
-              req.onerror = () => resolve(false);
-              req.onsuccess = () => {
-                const db = req.result;
-                if (!db.objectStoreNames.contains('scenes')) {
-                  db.close();
-                  resolve(false);
-                  return;
-                }
-                const tx = db.transaction('scenes', 'readonly');
-                const get = tx.objectStore('scenes').get('solo-active');
-                get.onerror = () => {
-                  db.close();
-                  resolve(false);
-                };
-                get.onsuccess = () => {
-                  const scene = get.result as {
-                    fogOfWar?: { enabled?: boolean; defaultCovered?: boolean };
-                  } | undefined;
-                  db.close();
-                  resolve(
-                    scene?.fogOfWar?.enabled === enabled
-                    && scene?.fogOfWar?.defaultCovered === defaultCovered,
-                  );
-                };
-              };
-            }),
-          { enabled: expectedEnabled, defaultCovered: expectedDefaultCovered },
-        ),
+      async () => {
+        const scene = await readActiveVttSceneFromIdb(page);
+        return (
+          scene?.fogOfWar?.enabled === expectedEnabled
+          && scene?.fogOfWar?.defaultCovered === expectedDefaultCovered
+        );
+      },
       { timeout: 10_000 },
     )
     .toBe(true);

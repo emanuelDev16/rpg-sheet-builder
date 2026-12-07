@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { readActiveVttSceneFromIdb } from './vttIdbHelper';
 
 async function waitForVttSceneInIdb(
   page: Page,
@@ -8,46 +9,18 @@ async function waitForVttSceneInIdb(
 ): Promise<void> {
   await expect
     .poll(
-      async () =>
-        page.evaluate(
-          async ({ tokName, coordsText, actor }) =>
-            new Promise<boolean>((resolve) => {
-              const req = indexedDB.open('gridsheet-vtt-db');
-              req.onerror = () => resolve(false);
-              req.onsuccess = () => {
-                const db = req.result;
-                if (!db.objectStoreNames.contains('scenes')) {
-                  db.close();
-                  resolve(false);
-                  return;
-                }
-                const tx = db.transaction('scenes', 'readonly');
-                const get = tx.objectStore('scenes').get('solo-active');
-                get.onerror = () => {
-                  db.close();
-                  resolve(false);
-                };
-                get.onsuccess = () => {
-                  const scene = get.result as {
-                    tokens?: Array<{ name?: string; x?: number; y?: number }>;
-                    initiative?: Array<{ name?: string }>;
-                  } | undefined;
-                  db.close();
-                  if (!scene || !Array.isArray(scene.tokens) || !Array.isArray(scene.initiative)) {
-                    resolve(false);
-                    return;
-                  }
-                  const tok = scene.tokens.find((t) => t?.name === tokName);
-                  const hasInit = scene.initiative.some((e) => e?.name === actor);
-                  const matchCoords = tok
-                    ? coordsText.includes(`${Math.round(tok.x ?? 0)}, ${Math.round(tok.y ?? 0)}`)
-                    : false;
-                  resolve(Boolean(tok && hasInit && matchCoords));
-                };
-              };
-            }),
-          { tokName: tokenName, coordsText: expectedCoordsText, actor: initActorName },
-        ),
+      async () => {
+        const scene = await readActiveVttSceneFromIdb(page);
+        if (!scene || !Array.isArray(scene.tokens) || !Array.isArray(scene.initiative)) {
+          return false;
+        }
+        const tok = scene.tokens.find((t) => t?.name === tokenName);
+        const hasInit = scene.initiative.some((e) => e?.name === initActorName);
+        const matchCoords = tok
+          ? expectedCoordsText.includes(`${Math.round(tok.x ?? 0)}, ${Math.round(tok.y ?? 0)}`)
+          : false;
+        return Boolean(tok && hasInit && matchCoords);
+      },
       { timeout: 10_000 },
     )
     .toBe(true);
