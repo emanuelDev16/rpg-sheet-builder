@@ -1,4 +1,4 @@
-import type { VttCamera, VttDistanceMeasurement, VttPoint } from './types.ts';
+import type { VttCamera, VttDistanceMeasurement, VttPoint, VttPolylineMeasurement, VttRulerSnapMode } from './types.ts';
 
 export const VTT_MIN_ZOOM = 0.25;
 export const VTT_MAX_ZOOM = 4.0;
@@ -90,4 +90,42 @@ export function measureGridDistance(
     units: cells * upc,
     chebyshevCells: Math.max(Math.abs(dx), Math.abs(dy)) / g,
   };
+}
+
+const clampRulerCoord = (v: unknown): number => (typeof v !== 'number' || Number.isNaN(v) ? 0 : Math.min(1e9, Math.max(-1e9, v)));
+
+export function snapRulerPoint(
+  wx: number,
+  wy: number,
+  gridSize = VTT_DEFAULT_GRID_SIZE,
+  mode: VttRulerSnapMode = 'free',
+): VttPoint {
+  const x = Number.isFinite(wx) ? clampRulerCoord(wx) : 0;
+  const y = Number.isFinite(wy) ? clampRulerCoord(wy) : 0;
+  if (mode === 'center') return snapWorldToGrid(x, y, gridSize, 1);
+  if (mode === 'corner') return snapWorldToGrid(x, y, gridSize, 2);
+  return { x: x || 0, y: y || 0 };
+}
+
+export function measurePolylineDistance(
+  points: readonly VttPoint[],
+  gridSize = VTT_DEFAULT_GRID_SIZE,
+  unitsPerCell = 5,
+): VttPolylineMeasurement {
+  if (!Array.isArray(points) || points.length < 2) {
+    return { totalCells: 0, totalUnits: 0, segments: [] };
+  }
+  const g = clampGridSize(gridSize);
+  const upc = Number.isFinite(unitsPerCell) && unitsPerCell > 0 ? Math.min(unitsPerCell, 10_000) : 5;
+  const segments: Array<{ cells: number; units: number }> = [];
+  let totalCells = 0;
+  let totalUnits = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1], b = points[i];
+    const d = measureGridDistance(clampRulerCoord(a?.x), clampRulerCoord(a?.y), clampRulerCoord(b?.x), clampRulerCoord(b?.y), g, upc);
+    segments.push({ cells: d.cells, units: d.units });
+    totalCells += d.cells;
+    totalUnits += d.units;
+  }
+  return { totalCells, totalUnits, segments };
 }

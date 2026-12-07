@@ -1,16 +1,22 @@
-import type { VttScene } from './types.ts';
+import { findDangerousKeyPath } from '../sheetValidation.ts';
+import type { VttLocalWorkspace, VttScene } from './types.ts';
 import { validateVttScene } from './vttSceneModel.ts';
+
+export { makeVttUuid } from './vttSceneModel.ts';
 
 export const VTT_LOCAL_DB_NAME = 'gridsheet-vtt-db';
 export const VTT_LOCAL_DB_VERSION = 1;
 export const VTT_LOCAL_STORE_NAME = 'scenes';
 export const VTT_LOCAL_DEFAULT_KEY = 'solo-active';
 export const VTT_LOCAL_STORAGE_PREFIX = 'gridsheet_vtt_scene_v1:';
+export const VTT_MAX_LOCAL_SCENES = 20;
 
 export interface VttLocalStore {
   loadScene(key?: string): Promise<VttScene | null>;
   saveScene(scene: VttScene, key?: string): Promise<boolean>;
   clearScene(key?: string): Promise<void>;
+  loadWorkspace?(key?: string): Promise<VttLocalWorkspace | null>;
+  saveWorkspace?(ws: VttLocalWorkspace, key?: string): Promise<boolean>;
 }
 
 function getIdbFactory(): IDBFactory | null {
@@ -75,15 +81,46 @@ async function withVttStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectS
   });
 }
 
-function parseValidatedScene(raw: unknown): VttScene | null {
-  return validateVttScene(raw).valid ? (raw as VttScene) : null;
+function extractWorkspace(raw: unknown, rejectDuplicatesAndOverflow: boolean): VttLocalWorkspace | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || findDangerousKeyPath(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.activeSceneId !== 'string' || r.activeSceneId.trim().length === 0 || r.activeSceneId.length > 128) return null;
+  if (!Array.isArray(r.scenes) || r.scenes.length === 0) return null;
+  if (rejectDuplicatesAndOverflow && r.scenes.length > VTT_MAX_LOCAL_SCENES) return null;
+  const seen = new Set<string>();
+  const scenes: VttScene[] = [];
+  for (const s of r.scenes) {
+    if (!validateVttScene(s).valid) return null;
+    const scene = s as VttScene;
+    if (seen.has(scene.id)) {
+      if (rejectDuplicatesAndOverflow) return null;
+      continue;
+    }
+    seen.add(scene.id);
+    scenes.push(scene);
+  }
+  const capped = scenes.slice(0, VTT_MAX_LOCAL_SCENES);
+  const activeSceneId = capped.some((s) => s.id === r.activeSceneId) ? r.activeSceneId : capped[0].id;
+  return { activeSceneId, scenes: capped };
 }
 
-export async function loadLocalVttScene(key = VTT_LOCAL_DEFAULT_KEY): Promise<VttScene | null> {
+function parseValidatedWorkspace(raw: unknown): VttLocalWorkspace | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || findDangerousKeyPath(raw)) return null;
+  if (Array.isArray((raw as Record<string, unknown>).scenes)) return extractWorkspace(raw, true);
+  if (validateVttScene(raw).valid) {
+    const scene = raw as VttScene;
+    return { activeSceneId: scene.id, scenes: [scene] };
+  }
+  return null;
+}
+
+const prepareWorkspaceForSave = (ws: unknown): VttLocalWorkspace | null => extractWorkspace(ws, false);
+
+export async function loadLocalVttWorkspace(key = VTT_LOCAL_DEFAULT_KEY): Promise<VttLocalWorkspace | null> {
   if (getIdbFactory()) {
     try {
       const raw = await withVttStore('readonly', (s) => s.get(key));
-      return parseValidatedScene(raw);
+      return parseValidatedWorkspace(raw);
     } catch {
       // Fallback to localStorage only if IDB fails/unavailable
     }
@@ -92,17 +129,18 @@ export async function loadLocalVttScene(key = VTT_LOCAL_DEFAULT_KEY): Promise<Vt
   if (!ls) return null;
   try {
     const rawJson = ls.getItem(VTT_LOCAL_STORAGE_PREFIX + key);
-    return rawJson ? parseValidatedScene(JSON.parse(rawJson)) : null;
+    return rawJson ? parseValidatedWorkspace(JSON.parse(rawJson)) : null;
   } catch {
     return null;
   }
 }
 
-export async function saveLocalVttScene(scene: VttScene, key = VTT_LOCAL_DEFAULT_KEY): Promise<boolean> {
-  if (!validateVttScene(scene).valid) return false;
+export async function saveLocalVttWorkspace(ws: VttLocalWorkspace, key = VTT_LOCAL_DEFAULT_KEY): Promise<boolean> {
+  const prepared = prepareWorkspaceForSave(ws);
+  if (!prepared) return false;
   if (getIdbFactory()) {
     try {
-      await withVttStore('readwrite', (s) => s.put(scene, key));
+      await withVttStore('readwrite', (s) => s.put(prepared, key));
       return true;
     } catch {
       // Fallback to localStorage only if IDB fails/unavailable
@@ -111,11 +149,27 @@ export async function saveLocalVttScene(scene: VttScene, key = VTT_LOCAL_DEFAULT
   const ls = getLocalStorageSafe();
   if (!ls) return false;
   try {
-    ls.setItem(VTT_LOCAL_STORAGE_PREFIX + key, JSON.stringify(scene));
+    ls.setItem(VTT_LOCAL_STORAGE_PREFIX + key, JSON.stringify(prepared));
     return true;
   } catch {
     return false;
   }
+}
+
+export async function loadLocalVttScene(key = VTT_LOCAL_DEFAULT_KEY): Promise<VttScene | null> {
+  const ws = await loadLocalVttWorkspace(key);
+  if (!ws) return null;
+  return ws.scenes.find((s) => s.id === ws.activeSceneId) ?? ws.scenes[0] ?? null;
+}
+
+export async function saveLocalVttScene(scene: VttScene, key = VTT_LOCAL_DEFAULT_KEY): Promise<boolean> {
+  if (!validateVttScene(scene).valid) return false;
+  const existing = await loadLocalVttWorkspace(key);
+  const hasExisting = existing?.scenes.some((s) => s.id === scene.id) ?? false;
+  const scenes = hasExisting
+    ? existing!.scenes.map((s) => (s.id === scene.id ? scene : s))
+    : [scene, ...(existing?.scenes ?? [])];
+  return saveLocalVttWorkspace({ activeSceneId: scene.id, scenes }, key);
 }
 
 export async function clearLocalVttScene(key = VTT_LOCAL_DEFAULT_KEY): Promise<void> {
@@ -134,14 +188,6 @@ export const defaultVttLocalStore: VttLocalStore = {
   loadScene: loadLocalVttScene,
   saveScene: saveLocalVttScene,
   clearScene: clearLocalVttScene,
+  loadWorkspace: loadLocalVttWorkspace,
+  saveWorkspace: saveLocalVttWorkspace,
 };
-
-export function makeVttUuid(): string {
-  if (typeof globalThis.crypto?.randomUUID === 'function') return globalThis.crypto.randomUUID();
-  const b = new Uint8Array(16);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') globalThis.crypto.getRandomValues(b);
-  else for (let i = 0; i < 16; i += 1) b[i] = Math.floor(Math.random() * 256);
-  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
-  const h = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-}
