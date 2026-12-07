@@ -25,6 +25,15 @@ function makeServiceHarness(opts: { initialScenes?: VttSceneRecord[]; initialTok
   let pingHandler: ((ping: VttPingEvent) => void) | null = null;
   const service = {
     listScenes: vi.fn(async () => ({ ok: true as const, data: opts.initialScenes ?? [] })),
+    createCampaignScene: vi.fn(async (campaignId: string, sceneOrName: VttScene | string, isActive = false) => {
+      const s = typeof sceneOrName === 'string' ? createVttScene({ name: sceneOrName }) : sceneOrName;
+      return { ok: true as const, data: { id: s.id, campaignId, scene: s, isActive, updatedAt: '2026-12-06T00:00:00Z' } };
+    }),
+    renameCampaignScene: vi.fn(async (campaignId: string, sceneId: string, name: string) => ({
+      ok: true as const, data: { id: sceneId, campaignId, scene: createVttScene({ id: sceneId, name }), isActive: true, updatedAt: '2026-12-06T00:00:00Z' },
+    })),
+    deleteCampaignScene: vi.fn(async () => ({ ok: true as const, data: null })),
+    activateCampaignScene: vi.fn(async () => ({ ok: true as const, data: null })),
     upsertScene: vi.fn(async (campaignId: string, scene: VttScene, isActive = true) => ({
       ok: true as const, data: { id: scene.id, campaignId, scene, isActive, updatedAt: '2026-12-04T00:00:00Z' },
     })),
@@ -328,5 +337,114 @@ describe('useVttSync & vttLocalStore', () => {
 
     unmount();
     expect(h.pingUnsubscribes[0]).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists offline multi-scene workspace CRUD (create, rename, duplicate with remapped IDs, select, delete guard) across remount', async () => {
+    const first = renderHook(() => useVttSync({
+      activeCampaignId: null, configuredOverride: false, localStoreOverride: defaultVttLocalStore, throttleMs: 15, t,
+    }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const s1Id = first.result.current.scene.id;
+    act(() => {
+      first.result.current.addToken(makeTok('tok-orig', 64, 64));
+      first.result.current.upsertInitiative({ id: 'init-orig', name: 'Alden', initiative: 15, tokenId: 'tok-orig' });
+      first.result.current.renameScene(s1Id, 'Tavern');
+      first.result.current.duplicateScene(s1Id);
+    });
+    expect(first.result.current.scenes).toHaveLength(2);
+    const dupScene = first.result.current.scene;
+    expect(dupScene.id).not.toBe(s1Id);
+    expect(dupScene.name).toBe('Tavern (Copy)');
+    expect(dupScene.tokens[0].id).not.toBe('tok-orig');
+    expect(dupScene.initiative[0].tokenId).toBe(dupScene.tokens[0].id);
+
+    act(() => {
+      first.result.current.createScene('Crypt');
+      first.result.current.selectScene(s1Id);
+    });
+    expect(first.result.current.scenes).toHaveLength(3);
+    expect(first.result.current.scene.id).toBe(s1Id);
+    await act(async () => { await new Promise((r) => setTimeout(r, 40)); });
+    first.unmount();
+
+    const second = renderHook(() => useVttSync({
+      activeCampaignId: null, configuredOverride: false, localStoreOverride: defaultVttLocalStore, t,
+    }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
+    expect(second.result.current.scenes).toHaveLength(3);
+    expect(second.result.current.scene.name).toBe('Tavern');
+
+    act(() => {
+      second.result.current.deleteScene(dupScene.id);
+      second.result.current.deleteScene(s1Id);
+    });
+    expect(second.result.current.scenes).toHaveLength(1);
+    act(() => { second.result.current.deleteScene(second.result.current.scene.id); });
+    expect(second.result.current.scenes).toHaveLength(1);
+  });
+
+  it('handles online GM multi-scene actions, auto-bootstrapped scene rename, condition rollback, and blocks non-GM scene edits', async () => {
+    const h = makeServiceHarness();
+    const gmHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'gm', t, serviceOverride: h.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const initialId = gmHook.result.current.scene.id;
+
+    await act(async () => {
+      gmHook.result.current.renameScene(initialId, 'Harbor');
+      await Promise.resolve();
+    });
+    expect(gmHook.result.current.scene.name).toBe('Harbor');
+    expect(h.service.upsertScene).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      gmHook.result.current.createScene('Sewer');
+      await Promise.resolve();
+    });
+    const sewerId = gmHook.result.current.scene.id;
+    expect(gmHook.result.current.scenes).toHaveLength(2);
+    expect(h.service.createCampaignScene).toHaveBeenCalledTimes(1);
+
+    vi.mocked(h.service.deleteCampaignScene).mockResolvedValueOnce({ ok: false, error: 'RLS denied' });
+    await act(async () => {
+      gmHook.result.current.deleteScene(sewerId);
+      await Promise.resolve();
+    });
+    expect(gmHook.result.current.scenes).toHaveLength(2);
+    expect(gmHook.result.current.syncState).toBe('error');
+
+    const tok = makeTok('tok-cond', 32, 32);
+    await act(async () => {
+      gmHook.result.current.addToken(tok);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    vi.mocked(h.service.upsertToken).mockResolvedValueOnce({ ok: false, error: 'RLS denied' });
+    await act(async () => {
+      gmHook.result.current.toggleTokenCondition(tok.id, 'frenzy');
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(gmHook.result.current.scene.tokens[0].conditions ?? []).toEqual([]);
+
+    const playerHarness = makeServiceHarness({
+      initialScenes: [{ id: 's-1', campaignId: 'camp-1', scene: createVttScene({ id: 's-1', name: 'Arena' }), isActive: true, updatedAt: '2026-12-06T00:00:00Z' }],
+    });
+    const playerHook = renderHook(() => useVttSync({
+      activeCampaignId: 'camp-1', campaignRole: 'player', t, serviceOverride: playerHarness.service, configuredOverride: true,
+    }));
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    act(() => {
+      playerHook.result.current.createScene('Hack');
+      playerHook.result.current.renameScene('s-1', 'Hack');
+      playerHook.result.current.duplicateScene('s-1');
+      playerHook.result.current.deleteScene('s-1');
+    });
+    expect(playerHarness.service.createCampaignScene).not.toHaveBeenCalled();
+    expect(playerHarness.service.renameCampaignScene).not.toHaveBeenCalled();
+    expect(playerHook.result.current.scene.name).toBe('Arena');
   });
 });

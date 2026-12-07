@@ -5,12 +5,13 @@ import { sanitizeUrl } from '../../core/pureHtmlExporter';
 import type { CharacterSheetState } from '../../core/sheetTypes';
 import { createDefaultCamera, snapWorldToGrid, zoomCameraAtPoint } from '../../core/vtt/camera';
 import { resetFogOfWar, revealAllFog } from '../../core/vtt/fogOfWar';
-import type { VttToken } from '../../core/vtt/types';
+import type { VttRulerSnapMode, VttToken } from '../../core/vtt/types';
 import { sanitizeVttBackgroundUrl } from '../../core/vtt/vttSceneModel';
 import { makeVttUuid, useVttSync, type VttSyncState } from '../../hooks/useVttSync';
 import type { ThemeMode } from '../../utils/theme';
 import { isPointCoveredByFog, VttCanvasStage, type VttTool } from './VttCanvasStage';
 import { VttFogToolbar } from './VttFogToolbar';
+import { VttSceneSelector } from './VttSceneSelector';
 import { VttSidebarPanel } from './VttSidebarPanel';
 
 export interface VttBoardViewProps {
@@ -51,13 +52,15 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
   activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
 }) => {
   const {
-    scene, syncState, syncNotice, activePings, flushLocal,
-    moveToken, addToken, updateToken, removeToken, updateScene, upsertInitiative, removeInitiative, advanceTurn,
-    sendPing, updateFogOfWar, applyFogOp,
+    scene, scenes, syncState, syncNotice, activePings, flushLocal,
+    moveToken, addToken, updateToken, removeToken, toggleTokenCondition, updateScene, upsertInitiative, removeInitiative, advanceTurn,
+    selectScene, createScene, renameScene, duplicateScene, deleteScene, sendPing, updateFogOfWar, applyFogOp,
   } = useVttSync({ activeCampaignId, campaignRole, t, onFlash });
   const canManageFog = !activeCampaignId || campaignRole === 'gm';
   const [camera, setCamera] = useState(() => createDefaultCamera());
   const [tool, setTool] = useState<VttTool>('select');
+  const [rulerSnapMode, setRulerSnapMode] = useState<VttRulerSnapMode>('center');
+  const [clearRulerSignal, setClearRulerSignal] = useState(0);
   const [fogMode, setFogMode] = useState<'reveal' | 'hide'>('reveal');
   const [fogShape, setFogShape] = useState<'rect' | 'circle'>('rect');
   const [snapToGrid, setSnapToGrid] = useState(true);
@@ -69,6 +72,33 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
   useEffect(() => {
     if (!canManageFog && tool === 'fog') setTool('select');
   }, [canManageFog, tool]);
+  useEffect(() => {
+    bgRequestIdRef.current += 1;
+    setSelectedTokenId(null); setLocalBgDataUrl(undefined); setBgError(null);
+  }, [scene.id]);
+  useEffect(() => {
+    const isEditable = (el: EventTarget | null): boolean => {
+      const node = (el instanceof HTMLElement ? el : document.activeElement) as HTMLElement | null;
+      return Boolean(node && (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.tagName === 'SELECT' || node.isContentEditable || node.getAttribute('contenteditable') === 'true'));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || isEditable(e.target)) return;
+      if (e.key === 'Escape') {
+        setClearRulerSignal((n) => n + 1);
+        setTool('select');
+        return;
+      }
+      if (e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'v') setTool('select');
+      else if (k === 'h') setTool('pan');
+      else if (k === 'r' || k === 'm') setTool('ruler');
+      else if (k === 'p') setTool('ping');
+      else if (k === 'g') setSnapToGrid((v) => !v);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const sidebarScene = useMemo(() => {
     if (canManageFog || !scene.fogOfWar?.enabled) return scene;
@@ -146,13 +176,41 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           <span role="status" data-testid="vtt-sync-badge" className="vtt-pill">
             {t(SYNC_LABEL_KEYS[syncState])}
           </span>
-          {(['select', 'pan', 'ruler', 'ping'] as const).map((id) => (
+          <VttSceneSelector
+            scenes={scenes} activeSceneId={scene.id} activeSceneName={scene.name}
+            canManageScenes={canManageFog} t={t}
+            onSelectScene={selectScene} onCreateScene={createScene}
+            onRenameScene={renameScene} onDuplicateScene={duplicateScene} onDeleteScene={deleteScene}
+          />
+          {([
+            ['select', 'V', 'vtt.toolSelect'],
+            ['pan', 'H', 'vtt.toolPan'],
+            ['ruler', 'R', 'vtt.toolRuler'],
+            ['ping', 'P', 'vtt.ping.tool'],
+          ] as const).map(([id, kbd, key]) => (
             <button key={id} type="button" data-testid={`vtt-tool-${id}`} aria-pressed={tool === id}
               title={id === 'ping' ? t('vtt.ping.hint') : undefined}
               className={`vtt-btn ${tool === id ? 'vtt-btn--active' : 'vtt-btn--secondary'}`} onClick={() => setTool(id)}>
-              {t(id === 'ping' ? 'vtt.ping.tool' : `vtt.tool${id[0].toUpperCase()}${id.slice(1)}` as 'vtt.toolSelect' | 'vtt.toolPan' | 'vtt.toolRuler')}
+              {t(key)} <kbd aria-hidden="true" className="vtt-shortcut-kbd">{kbd}</kbd>
             </button>
           ))}
+          {tool === 'ruler' && (
+            <div role="group" aria-label={t('vtt.ruler.snapAria')} data-testid="vtt-ruler-snap-group" className="vtt-shortcut-group">
+              {([
+                ['free', 'vtt.ruler.snapFree'],
+                ['center', 'vtt.ruler.snapCenter'],
+                ['corner', 'vtt.ruler.snapCorner'],
+              ] as const).map(([mode, key]) => (
+                <button key={mode} type="button" data-testid={`vtt-ruler-snap-${mode}`}
+                  aria-pressed={rulerSnapMode === mode}
+                  className={`vtt-btn ${rulerSnapMode === mode ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
+                  onClick={() => setRulerSnapMode(mode)}>
+                  {t(key)}
+                </button>
+              ))}
+              <span className="vtt-shortcut-hint">{t('vtt.ruler.waypointHint')}</span>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" data-testid="vtt-zoom-out" className="vtt-btn vtt-btn--secondary"
@@ -166,7 +224,9 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
             onClick={() => updateScene({ gridVisible: !scene.gridVisible })}>{t('vtt.gridToggle')}</button>
           <button type="button" data-testid="vtt-snap-toggle" aria-pressed={snapToGrid}
             className={`vtt-btn ${snapToGrid ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
-            onClick={() => setSnapToGrid((v) => !v)}>{t('vtt.snapToggle')}</button>
+            onClick={() => setSnapToGrid((v) => !v)}>
+            {t('vtt.snapToggle')} <kbd aria-hidden="true" className="vtt-shortcut-kbd">G</kbd>
+          </button>
           <button type="button" data-testid="vtt-back-btn" className="vtt-btn vtt-btn--secondary"
             onClick={() => { flushLocal(); onBackToSheet(); }}>
             {t('vtt.backToSheet')}
@@ -197,7 +257,8 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
       <div className="vtt-workspace">
         <VttCanvasStage
           scene={scene} backgroundUrl={localBgDataUrl ?? scene.backgroundUrl} camera={camera}
-          tool={tool} snapToGrid={snapToGrid} selectedTokenId={selectedTokenId} theme={theme} t={t}
+          tool={tool} snapToGrid={snapToGrid} rulerSnapMode={rulerSnapMode} clearRulerSignal={clearRulerSignal}
+          selectedTokenId={selectedTokenId} theme={theme} t={t}
           isGmView={canManageFog} fogMode={fogMode} fogShape={fogShape} pings={activePings}
           onCameraChange={setCamera} onSelectToken={setSelectedTokenId}
           onMoveToken={(id, x, y) => moveToken(id, x, y, snapToGrid)}
@@ -214,6 +275,7 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           onSpawnNpc={(name, hpMax) => spawnToken(name, '#1D4ED8', hpMax, hpMax)}
           onSelectToken={(id) => setSelectedTokenId(id)}
           onUpdateToken={(id, patch) => updateToken(id, patch)}
+          onToggleTokenCondition={toggleTokenCondition}
           onNudgeToken={(id, dx, dy) => {
             const tok = scene.tokens.find((item) => item.id === id);
             if (tok) moveToken(id, tok.x + dx * scene.gridSize, tok.y + dy * scene.gridSize, snapToGrid);

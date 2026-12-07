@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
 import {
-  measureGridDistance, screenToWorld, snapWorldToGrid, worldToScreen, zoomCameraAtPoint,
+  measurePolylineDistance, screenToWorld, snapRulerPoint, worldToScreen, zoomCameraAtPoint,
 } from '../../core/vtt/camera';
 import type { VttFogOfWarState, VttFogOp } from '../../core/vtt/fogOfWar';
-import type { VttCamera, VttPingEvent, VttPoint, VttScene } from '../../core/vtt/types';
+import { getTokenConditionDef, isValidTokenConditionId, type VttTokenConditionTone } from '../../core/vtt/tokenConditions';
+import type { VttCamera, VttPingEvent, VttPoint, VttRulerSnapMode, VttScene, VttTokenConditionId } from '../../core/vtt/types';
 import type { ThemeMode } from '../../utils/theme';
 
 export function isPointCoveredByFog(fog: VttFogOfWarState | undefined, x: number, y: number): boolean {
@@ -34,6 +35,8 @@ export interface VttCanvasStageProps {
   isGmView?: boolean;
   fogMode?: 'reveal' | 'hide';
   fogShape?: 'rect' | 'circle';
+  rulerSnapMode?: VttRulerSnapMode;
+  clearRulerSignal?: number;
   pings?: VttPingEvent[];
   onCameraChange: (next: VttCamera) => void;
   onSelectToken: (tokenId: string | null) => void;
@@ -42,12 +45,48 @@ export interface VttCanvasStageProps {
   onPing?: (x: number, y: number) => void;
 }
 
+type ActiveRuler = { waypoints: VttPoint[]; current: VttPoint; isQuick: boolean };
+
 type DragState =
   | { mode: 'pan'; sx: number; sy: number; cx: number; cy: number }
   | { mode: 'token'; tokenId: string; ox: number; oy: number }
-  | { mode: 'ruler'; start: VttPoint }
+  | { mode: 'ruler'; isQuick: boolean }
   | { mode: 'fog'; start: VttPoint; end: VttPoint }
   | null;
+
+const TONE_FILLS: Record<'light' | 'dark', Record<VttTokenConditionTone, string>> = {
+  light: { danger: '#B91C1C', warn: '#B45309', info: '#1D4ED8', neutral: '#374151' },
+  dark: { danger: '#DC2626', warn: '#D97706', info: '#2563EB', neutral: '#4B5563' },
+};
+
+function drawTokenConditionBadges(
+  ctx: CanvasRenderingContext2D,
+  sc: VttPoint,
+  r: number,
+  conditions: readonly VttTokenConditionId[] | undefined,
+  theme: ThemeMode,
+): void {
+  const valid = (conditions ?? []).filter(isValidTokenConditionId);
+  if (valid.length === 0) return;
+  const items: Array<{ glyph: string; tone: VttTokenConditionTone }> = valid
+    .slice(0, 4)
+    .map((id) => { const d = getTokenConditionDef(id); return { glyph: d.glyph, tone: d.tone }; });
+  if (valid.length > 4) items.push({ glyph: `+${valid.length - 4}`, tone: 'neutral' });
+  const spacing = 17, br = 8, by = sc.y + r - 5;
+  const startX = sc.x - ((items.length - 1) * spacing) / 2;
+  ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  items.forEach((item, idx) => {
+    const bx = startX + idx * spacing;
+    ctx.fillStyle = theme === 'eink' ? '#FFFFFF' : TONE_FILLS[theme][item.tone];
+    ctx.strokeStyle = theme === 'eink' ? '#0B0B0B' : (theme === 'dark' ? '#EDE6DC' : '#FFFFFF');
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = theme === 'eink' ? '#0B0B0B' : '#FFFFFF';
+    ctx.font = item.glyph.startsWith('+') ? 'bold 9px monospace' : 'bold 10px monospace';
+    ctx.fillText(item.glyph, bx, by);
+  });
+}
 
 const PALETTES: Record<ThemeMode, {
   bg: string; grid: string; border: string; selection: string; tokenFill: string;
@@ -60,7 +99,7 @@ const PALETTES: Record<ThemeMode, {
 
 export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
   scene, backgroundUrl, camera, tool, snapToGrid, selectedTokenId, theme, t,
-  isGmView = true, fogMode = 'reveal', fogShape = 'rect', pings = [],
+  isGmView = true, fogMode = 'reveal', fogShape = 'rect', rulerSnapMode = 'center', clearRulerSignal = 0, pings = [],
   onCameraChange, onSelectToken, onMoveToken, onCommitFogOp, onPing,
 }) => {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -68,16 +107,43 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
   const fogCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pingSeenAtRef = useRef(new Map<string, number>());
   const dragRef = useRef<DragState>(null);
+  const rulerRef = useRef<ActiveRuler | null>(null);
   const bgImgRef = useRef<HTMLImageElement | null>(null);
   const camRef = useRef(camera); camRef.current = camera;
   const onCamRef = useRef(onCameraChange); onCamRef.current = onCameraChange;
   const [size, setSize] = useState({ width: 800, height: 600 });
-  const [ruler, setRuler] = useState<{ start: VttPoint; end: VttPoint } | null>(null);
+  const [ruler, setRuler] = useState<ActiveRuler | null>(null);
   const [fogPreview, setFogPreview] = useState<{ start: VttPoint; end: VttPoint } | null>(null);
   const [pingNow, setPingNow] = useState(0);
   const [bgTick, setBgTick] = useState(0);
 
-  useEffect(() => { if (tool !== 'ruler') setRuler(null); }, [tool]);
+  const updateRuler = (next: ActiveRuler | null) => { rulerRef.current = next; setRuler(next); };
+  const dropWaypoint = () => {
+    const cur = rulerRef.current;
+    if (!cur || dragRef.current?.mode !== 'ruler') return;
+    const last = cur.waypoints[cur.waypoints.length - 1];
+    if (last && last.x === cur.current.x && last.y === cur.current.y) return;
+    updateRuler({ ...cur, waypoints: [...cur.waypoints, cur.current] });
+  };
+
+  useEffect(() => {
+    if (tool !== 'ruler' && rulerRef.current && !rulerRef.current.isQuick) updateRuler(null);
+  }, [tool]);
+  useEffect(() => {
+    if (clearRulerSignal <= 0) return;
+    if (dragRef.current?.mode === 'ruler') dragRef.current = null;
+    updateRuler(null);
+  }, [clearRulerSignal]);
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.code === 'Space' || e.key === ' ') && dragRef.current?.mode === 'ruler') {
+        e.preventDefault();
+        dropWaypoint();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
   useEffect(() => {
     if (tool !== 'fog' || !scene.fogOfWar?.enabled) setFogPreview(null);
   }, [tool, scene.fogOfWar?.enabled]);
@@ -165,6 +231,7 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
           ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(sc.x - bw / 2, sc.y - r - 11, bw, 5);
         }
         ctx.fillStyle = pal.border; ctx.font = 'bold 11px sans-serif'; ctx.fillText(tok.name, sc.x, sc.y + r + 11);
+        drawTokenConditionBadges(ctx, sc, r, tok.conditions, theme);
         ctx.restore();
       }
 
@@ -224,9 +291,30 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
       }
 
       if (ruler) {
-        const a = worldToScreen(ruler.start.x, ruler.start.y, camera), b = worldToScreen(ruler.end.x, ruler.end.y, camera);
+        const pts = [...ruler.waypoints, ruler.current];
+        const scPts = pts.map((p) => worldToScreen(p.x, p.y, camera));
+        ctx.save();
         ctx.strokeStyle = pal.ruler; ctx.lineWidth = 2.5;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.beginPath();
+        scPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+        for (let i = 0; i < scPts.length - 1; i += 1) {
+          ctx.fillStyle = pal.ruler; ctx.beginPath(); ctx.arc(scPts[i].x, scPts[i].y, 4, 0, Math.PI * 2); ctx.fill();
+        }
+        const poly = measurePolylineDistance(pts, scene.gridSize, scene.unitsPerCell);
+        if (poly.segments.length > 1) {
+          ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          poly.segments.forEach((seg, i) => {
+            const a = scPts[i], b = scPts[i + 1];
+            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+            const label = `${Math.round(seg.units)} ${scene.unitLabel}`;
+            const pw = Math.max(30, label.length * 6.5 + 8);
+            ctx.fillStyle = pal.bg; ctx.fillRect(mx - pw / 2, my - 9, pw, 18);
+            ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(mx - pw / 2, my - 9, pw, 18);
+            ctx.fillStyle = pal.border; ctx.fillText(label, mx, my);
+          });
+        }
+        ctx.restore();
       }
 
       const activeIds = new Set(pings.map((p) => p.id));
@@ -275,17 +363,35 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
   }, []);
 
   const localPt = (cx: number, cy: number) => { const r = canvasRef.current?.getBoundingClientRect(); return { x: cx - (r?.left ?? 0), y: cy - (r?.top ?? 0) }; };
+  const snapRulerPt = (sx: number, sy: number) => {
+    const raw = screenToWorld(sx, sy, camera);
+    return snapRulerPoint(raw.x, raw.y, scene.gridSize, rulerSnapMode);
+  };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { x: sx, y: sy } = localPt(e.clientX, e.clientY);
     const capture = () => { try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {} };
+    if (e.button === 2 && dragRef.current?.mode === 'ruler') {
+      e.preventDefault();
+      dropWaypoint();
+      return;
+    }
     if (e.button === 0 && (tool === 'ping' || e.shiftKey)) {
       e.preventDefault();
       const w = screenToWorld(sx, sy, camera);
       onPing?.(w.x, w.y);
       return;
     }
-    if (e.button === 1 || tool === 'pan') { e.preventDefault(); capture(); dragRef.current = { mode: 'pan', sx, sy, cx: camera.x, cy: camera.y }; return; }
+    if (e.button === 0 && e.altKey && (tool === 'select' || tool === 'pan')) {
+      e.preventDefault();
+      const start = snapRulerPt(sx, sy);
+      capture();
+      dragRef.current = { mode: 'ruler', isQuick: true };
+      updateRuler({ waypoints: [start], current: start, isQuick: true });
+      return;
+    }
+    if (e.button === 1 || (e.button === 0 && tool === 'pan')) { e.preventDefault(); capture(); dragRef.current = { mode: 'pan', sx, sy, cx: camera.x, cy: camera.y }; return; }
+    if (e.button !== 0) return;
     if (tool === 'fog' && isGmView && scene.fogOfWar?.enabled) {
       const start = screenToWorld(sx, sy, camera);
       capture();
@@ -294,8 +400,10 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
       return;
     }
     if (tool === 'ruler') {
-      const raw = screenToWorld(sx, sy, camera), start = snapToGrid ? snapWorldToGrid(raw.x, raw.y, scene.gridSize, 1) : raw;
-      capture(); dragRef.current = { mode: 'ruler', start }; setRuler({ start, end: start }); return;
+      const start = snapRulerPt(sx, sy);
+      capture(); dragRef.current = { mode: 'ruler', isQuick: false };
+      updateRuler({ waypoints: [start], current: start, isQuick: false });
+      return;
     }
     const hit = [...scene.tokens].reverse().find((tok) => {
       if (!isGmView && isPointCoveredByFog(scene.fogOfWar, tok.x, tok.y)) return false;
@@ -314,12 +422,14 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
     if (d.mode === 'pan') onCameraChange({ ...camera, x: d.cx - (sx - d.sx) / camera.zoom, y: d.cy - (sy - d.sy) / camera.zoom });
     else if (d.mode === 'token') { const w = screenToWorld(sx, sy, camera); onMoveToken(d.tokenId, w.x - d.ox, w.y - d.oy); }
     else if (d.mode === 'fog') { const end = screenToWorld(sx, sy, camera); d.end = end; setFogPreview({ start: d.start, end }); }
-    else { const raw = screenToWorld(sx, sy, camera); setRuler({ start: d.start, end: snapToGrid ? snapWorldToGrid(raw.x, raw.y, scene.gridSize, 1) : raw }); }
+    else { const cur = rulerRef.current; if (cur) updateRuler({ ...cur, current: snapRulerPt(sx, sy) }); }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2 && dragRef.current?.mode === 'ruler') return;
     const d = dragRef.current;
     dragRef.current = null;
+    if (d?.mode === 'ruler') { if (d.isQuick) updateRuler(null); return; }
     if (d?.mode !== 'fog') return;
     setFogPreview(null);
     const id = `fog-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -333,16 +443,32 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
     onCommitFogOp?.({ id, mode: fogMode, shape: 'circle', x: d.start.x, y: d.start.y, radius });
   };
 
-  const rulerMetrics = ruler ? measureGridDistance(ruler.start.x, ruler.start.y, ruler.end.x, ruler.end.y, scene.gridSize, scene.unitsPerCell) : null;
+  const rulerPoints = ruler ? [...ruler.waypoints, ruler.current] : [];
+  const rulerMetrics = rulerPoints.length >= 2
+    ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell)
+    : null;
   const cursorCls = tool === 'pan' ? 'cursor-grab' : (tool === 'ruler' || tool === 'fog' || tool === 'ping') ? 'cursor-crosshair' : 'cursor-default';
 
   return (
     <div ref={wrapRef} className="vtt-stage-wrap">
       <canvas ref={canvasRef} data-testid="vtt-canvas" aria-label={t('vtt.canvasAria', { count: scene.tokens.length })} className={`vtt-canvas ${cursorCls}`}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => { dragRef.current = null; setFogPreview(null); }} />
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+        onContextMenu={(e) => { if (tool === 'ruler' || dragRef.current?.mode === 'ruler') e.preventDefault(); }}
+        onPointerCancel={() => { dragRef.current = null; setFogPreview(null); if (rulerRef.current?.isQuick) updateRuler(null); }} />
       {rulerMetrics && (
         <div role="status" aria-live="polite" data-testid="vtt-ruler-readout" className="vtt-ruler-badge">
-          {t('vtt.rulerLabel', { units: Math.round(rulerMetrics.units), unitLabel: scene.unitLabel, cells: rulerMetrics.cells.toFixed(1) })}
+          {rulerMetrics.segments.length > 1
+            ? t('vtt.ruler.polylineLabel', {
+              totalUnits: Math.round(rulerMetrics.totalUnits),
+              unitLabel: scene.unitLabel,
+              totalCells: rulerMetrics.totalCells.toFixed(1),
+              segments: rulerMetrics.segments.map((s) => `${Math.round(s.units)}${scene.unitLabel}`).join(' + '),
+            })
+            : t('vtt.rulerLabel', {
+              units: Math.round(rulerMetrics.totalUnits),
+              unitLabel: scene.unitLabel,
+              cells: rulerMetrics.totalCells.toFixed(1),
+            })}
         </div>
       )}
       {pings.length > 0 && (
