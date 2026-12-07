@@ -39,6 +39,7 @@ function parseSceneRow(row: unknown): { ok: true; record: VttSceneRecord } | { o
     id, name,
     gridSize: c.gridSize as number, gridColor: c.gridColor as string, gridVisible: c.gridVisible as boolean,
     unitsPerCell: c.unitsPerCell as number, unitLabel: c.unitLabel as string,
+    ...(c.distanceMetric !== undefined ? { distanceMetric: c.distanceMetric as VttScene['distanceMetric'] } : {}),
     width: c.width as number, height: c.height as number,
     ...(c.backgroundUrl !== undefined ? { backgroundUrl: c.backgroundUrl as string } : {}),
     tokens: [],
@@ -78,6 +79,7 @@ const sceneToDbConfig = (s: VttScene): Record<string, unknown> => {
   const bg = sanitizeVttBackgroundUrl(s.backgroundUrl);
   return {
     gridSize: s.gridSize, gridColor: s.gridColor, gridVisible: s.gridVisible, unitsPerCell: s.unitsPerCell, unitLabel: s.unitLabel,
+    ...(s.distanceMetric !== undefined ? { distanceMetric: s.distanceMetric } : {}),
     width: s.width, height: s.height, ...(bg ? { backgroundUrl: bg } : {}),
     initiative: s.initiative, activeTurnIndex: s.activeTurnIndex,
   };
