@@ -4012,8 +4012,186 @@ div:has(> [data-testid="home-rules-drawer"]) {
   color: var(--accent-danger);
 }
 
+.vtt-scene-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vtt-scene-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 10px;
+}
+
+.vtt-scene-popover {
+  min-width: 280px;
+  max-width: min(380px, 92vw);
+  padding: 10px;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+}
+
+.vtt-scene-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vtt-scene-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.vtt-scene-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vtt-scene-item {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  background-color: var(--bg-strip);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+
+.vtt-scene-item[aria-pressed="true"] {
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+}
+
+.vtt-scene-action {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 4px 8px;
+  flex-shrink: 0;
+}
+
+.vtt-scene-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.vtt-scene-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 16px;
+}
+
+.vtt-cond-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vtt-cond-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.vtt-cond-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.vtt-cond-btn--active {
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+}
+
+.vtt-cond-btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.vtt-cond-glyph {
+  flex-shrink: 0;
+  font-weight: 800;
+}
+
+.vtt-cond-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.vtt-scene-item:focus-visible,
+.vtt-cond-btn:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.vtt-shortcut-kbd {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  opacity: 0.85;
+}
+
+.vtt-shortcut-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.vtt-shortcut-hint {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-left: 4px;
+}
+
 [data-theme="eink"] .vtt-shell,
-[data-theme="eink"] .vtt-shell * {
+[data-theme="eink"] .vtt-shell *,
+[data-theme="eink"] .vtt-scene-popover,
+[data-theme="eink"] .vtt-scene-popover *,
+.vtt-scene-popover[data-theme="eink"],
+.vtt-scene-popover[data-theme="eink"] * {
   box-shadow: none !important;
   background-image: none !important;
   transition: none !important;
@@ -4029,11 +4207,16 @@ div:has(> [data-testid="home-rules-drawer"]) {
   .vtt-canvas,
   .vtt-token-row,
   .vtt-init-row,
-  .vtt-ruler-badge {
+  .vtt-ruler-badge,
+  .vtt-scene-popover,
+  .vtt-scene-pill {
     border: 1px solid CanvasText !important;
   }
 
-  .vtt-btn {
+  .vtt-btn,
+  .vtt-scene-item,
+  .vtt-scene-action,
+  .vtt-cond-btn {
     border: 1px solid ButtonText !important;
   }
 }

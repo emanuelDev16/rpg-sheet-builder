@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
-import type { VttScene, VttToken } from '../../core/vtt/types';
+import type { VttScene, VttToken, VttTokenConditionId } from '../../core/vtt/types';
+import { VttTokenConditionsPicker } from './VttTokenConditionsPicker';
 
 export interface VttSidebarPanelProps {
   scene: VttScene;
@@ -12,6 +13,7 @@ export interface VttSidebarPanelProps {
   onSpawnNpc: (name: string, hpMax?: number) => void;
   onSelectToken: (tokenId: string) => void;
   onUpdateToken: (tokenId: string, patch: Partial<Omit<VttToken, 'id'>>) => void;
+  onToggleTokenCondition: (tokenId: string, conditionId: VttTokenConditionId) => void;
   onNudgeToken: (tokenId: string, dxCells: number, dyCells: number) => void;
   onDeleteToken: (tokenId: string) => void;
   onAddInitiative: (name: string, score: number, tokenId?: string) => void;
@@ -28,7 +30,7 @@ const onEnterKey = (fn: () => void) => (e: React.KeyboardEvent<HTMLInputElement>
 
 export const VttSidebarPanel: React.FC<VttSidebarPanelProps> = ({
   scene, sheetName, selectedToken, bgError, t,
-  onSpawnFromSheet, onSpawnNpc, onSelectToken, onUpdateToken, onNudgeToken, onDeleteToken,
+  onSpawnFromSheet, onSpawnNpc, onSelectToken, onUpdateToken, onToggleTokenCondition, onNudgeToken, onDeleteToken,
   onAddInitiative, onRemoveInitiative, onNextTurn, onApplyBackgroundUrl, onUploadBackgroundFile, onClearBackground,
 }) => {
   const [npcName, setNpcName] = useState('');
@@ -116,6 +118,11 @@ export const VttSidebarPanel: React.FC<VttSidebarPanelProps> = ({
             <button type="button" data-testid="vtt-toggle-hidden-btn" aria-pressed={selectedToken.isHidden}
               className={`vtt-btn w-full ${selectedToken.isHidden ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
               onClick={() => onUpdateToken(selectedToken.id, { isHidden: !selectedToken.isHidden })}>{t('vtt.hiddenToggle')}</button>
+            <VttTokenConditionsPicker
+              activeConditions={selectedToken.conditions}
+              t={t}
+              onToggle={(cid) => onToggleTokenCondition(selectedToken.id, cid)}
+            />
             <p className="vtt-label" data-testid="vtt-token-coords">
               {t('vtt.nudgeLabel', { x: Math.round(selectedToken.x), y: Math.round(selectedToken.y) })}
             </p>

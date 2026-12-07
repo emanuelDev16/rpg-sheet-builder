@@ -57,6 +57,7 @@ describe('VttBoardView UI (JSDOM)', () => {
   let ctxSpy: ReturnType<typeof createMockCtx2d>;
 
   beforeEach(() => {
+    localStorage.clear();
     ctxSpy = createMockCtx2d();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ctxSpy as unknown as CanvasRenderingContext2D);
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
@@ -67,6 +68,7 @@ describe('VttBoardView UI (JSDOM)', () => {
   });
 
   afterEach(() => {
+    localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -295,5 +297,133 @@ describe('VttBoardView UI (JSDOM)', () => {
     );
     fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, button: 0 });
     expect(onSelectToken).toHaveBeenLastCalledWith('tok-enemy');
+  });
+
+  it('manages scenes in Scene Selector (create, IME-safe rename, duplicate, delete guard, player pill)', () => {
+    const { rerender } = render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('vtt-scene-trigger'));
+    const onlyDel = screen.getByTestId('vtt-scene-delete-scene-1');
+    expect(onlyDel.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(onlyDel);
+    expect(screen.getByText('SCENES (1)')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('vtt-scene-create-btn'));
+    expect(screen.getByText('SCENES (2)')).toBeTruthy();
+    expect(screen.getByTestId('vtt-scene-delete-scene-1').getAttribute('aria-disabled')).toBe('false');
+
+    fireEvent.click(screen.getByTestId('vtt-scene-rename-scene-1'));
+    const renameInput = screen.getByTestId('vtt-scene-rename-input') as HTMLInputElement;
+    fireEvent.change(renameInput, { target: { value: 'Crypt Level 1' } });
+    fireEvent.keyDown(renameInput, { key: 'Enter', isComposing: true });
+    expect(screen.queryByTestId('vtt-scene-rename-input')).toBeTruthy();
+    fireEvent.keyDown(renameInput, { key: 'Enter', isComposing: false });
+    expect(screen.queryByTestId('vtt-scene-rename-input')).toBeNull();
+    expect(screen.getByText('Crypt Level 1')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('vtt-scene-duplicate-scene-1'));
+    expect(screen.getByText('SCENES (3)')).toBeTruthy();
+    expect(screen.getAllByText('Crypt Level 1 (Copy)').length).toBeGreaterThanOrEqual(2);
+
+    fireEvent.click(screen.getByTestId('vtt-scene-delete-scene-1'));
+    expect(screen.getByText('SCENES (2)')).toBeTruthy();
+
+    rerender(
+      <VttBoardView
+        activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()}
+        activeCampaignId="camp-1" campaignRole="player"
+      />,
+    );
+    expect(screen.getByTestId('vtt-scene-readonly-pill')).toBeTruthy();
+    expect(screen.queryByTestId('vtt-scene-trigger')).toBeNull();
+  });
+
+  it('toggles up to 8 token conditions and draws eink glyph badges with +N overflow', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="eink" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+
+    const sixIds = ['impaired', 'frenzy', 'prone', 'concentrating', 'stunned', 'bleeding'] as const;
+    for (const id of sixIds) {
+      fireEvent.click(screen.getByTestId(`vtt-cond-btn-${id}`));
+      expect(screen.getByTestId(`vtt-cond-btn-${id}`).getAttribute('aria-pressed')).toBe('true');
+    }
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('6/8');
+    expect(ctxSpy.shadowBlur).toBe(0);
+    expect(ctxSpy.__fills).toContain('#FFFFFF');
+    expect(ctxSpy.__strokes).toContain('#0B0B0B');
+    for (const glyph of ['!', '▲', '↓', '◎', '+2']) {
+      expect(ctxSpy.fillText).toHaveBeenCalledWith(glyph, expect.any(Number), expect.any(Number));
+    }
+
+    fireEvent.click(screen.getByTestId('vtt-cond-btn-poisoned'));
+    fireEvent.click(screen.getByTestId('vtt-cond-btn-invisible'));
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('8/8');
+    expect(screen.getByTestId('vtt-cond-limit-hint')).toBeTruthy();
+    const markedBtn = screen.getByTestId('vtt-cond-btn-marked');
+    expect(markedBtn.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(markedBtn);
+    expect(markedBtn.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('8/8');
+
+    fireEvent.click(screen.getByTestId('vtt-cond-btn-impaired'));
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('7/8');
+  });
+
+  it('supports keyboard shortcuts, Alt+Drag quick ruler, Free|Center|Corner snap, and polyline waypoints', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+
+    fireEvent.keyDown(window, { key: 'r' });
+    expect(screen.getByTestId('vtt-tool-ruler').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('vtt-ruler-snap-group')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'v' });
+    expect(screen.getByTestId('vtt-tool-select').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('vtt-ruler-snap-group')).toBeNull();
+
+    fireEvent.keyDown(window, { key: 'h' });
+    expect(screen.getByTestId('vtt-tool-pan').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(screen.getByTestId('vtt-tool-ping').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(screen.getByTestId('vtt-tool-ruler').getAttribute('aria-pressed')).toBe('true');
+
+    const snapBtn = screen.getByTestId('vtt-snap-toggle');
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(window, { key: 'g' });
+    expect(snapBtn.getAttribute('aria-pressed')).toBe('false');
+
+    const npcInput = screen.getByLabelText('NPC Name');
+    fireEvent.keyDown(npcInput, { key: 'v' });
+    expect(screen.getByTestId('vtt-tool-ruler').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.keyDown(window, { key: 'v', ctrlKey: true });
+    expect(screen.getByTestId('vtt-tool-ruler').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('vtt-ruler-snap-free'));
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 20, clientY: 20, button: 2 });
+    fireEvent.pointerUp(canvas, { clientX: 20, clientY: 20, button: 2 });
+    expect(screen.queryByTestId('vtt-ruler-readout')).toBeNull();
+
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 64, clientY: 0 });
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    fireEvent.pointerMove(canvas, { clientX: 64, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('15 ft (3.0 cells) · 5ft + 10ft');
+
+    fireEvent.pointerDown(canvas, { clientX: 64, clientY: 128, button: 2 });
+    fireEvent.pointerUp(canvas, { clientX: 64, clientY: 128, button: 2 });
+    fireEvent.pointerUp(canvas, { clientX: 64, clientY: 128, button: 0 });
+    expect(screen.getByTestId('vtt-ruler-readout')).toBeTruthy();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('vtt-ruler-readout')).toBeNull();
+    expect(screen.getByTestId('vtt-tool-select').getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0, altKey: true });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 0 });
+    expect(screen.getByTestId('vtt-tool-select').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('10 ft (2.0 cells)');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 0, button: 0 });
+    expect(screen.queryByTestId('vtt-ruler-readout')).toBeNull();
   });
 });
