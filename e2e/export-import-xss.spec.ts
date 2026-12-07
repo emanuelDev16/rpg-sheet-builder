@@ -32,7 +32,7 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
 
     expect(await page.evaluate(() => (window as { __xss?: unknown }).__xss)).toBeUndefined();
 
-    await page.getByRole('button', { name: 'SAVE' }).click();
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: /EXPORT STANDALONE HTML/i }).click();
     const download = await downloadPromise;
@@ -78,7 +78,7 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
     await page.getByTestId('home-wod-name-input').fill('E2E RoundTrip Kindred');
     await page.getByTestId('home-wod-submit-btn').click();
 
-    await page.getByRole('button', { name: 'SAVE' }).click();
+    await page.getByRole('button', { name: 'SAVE', exact: true }).click();
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: /DOWNLOAD SHEET \(\.JSON\)/i }).click();
     const download = await downloadPromise;
