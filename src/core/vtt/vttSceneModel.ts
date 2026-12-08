@@ -137,9 +137,7 @@ const DEFAULT_SCENE: VttScene = {
 };
 
 function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
-  const distanceMetric = src && 'distanceMetric' in src
-    ? (isValidVttDistanceMetric(src.distanceMetric) ? src.distanceMetric : base.distanceMetric)
-    : base.distanceMetric;
+  const distanceMetric = isValidVttDistanceMetric(src?.distanceMetric) ? src.distanceMetric : base.distanceMetric;
   return {
     ...base,
     name: isNonEmptyStr(src?.name, 120) ? src.name : base.name,

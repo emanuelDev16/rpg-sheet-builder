@@ -301,7 +301,7 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
         for (let i = 0; i < scPts.length - 1; i += 1) {
           ctx.fillStyle = pal.ruler; ctx.beginPath(); ctx.arc(scPts[i].x, scPts[i].y, 4, 0, Math.PI * 2); ctx.fill();
         }
-        const poly = measurePolylineDistance(pts, scene.gridSize, scene.unitsPerCell);
+        const poly = measurePolylineDistance(pts, scene.gridSize, scene.unitsPerCell, scene.distanceMetric);
         if (poly.segments.length > 1) {
           ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           poly.segments.forEach((seg, i) => {
@@ -445,7 +445,7 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
 
   const rulerPoints = ruler ? [...ruler.waypoints, ruler.current] : [];
   const rulerMetrics = rulerPoints.length >= 2
-    ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell)
+    ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell, scene.distanceMetric)
     : null;
   const cursorCls = tool === 'pan' ? 'cursor-grab' : (tool === 'ruler' || tool === 'fog' || tool === 'ping') ? 'cursor-crosshair' : 'cursor-default';
 
