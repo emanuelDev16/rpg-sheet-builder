@@ -426,4 +426,35 @@ describe('VttBoardView UI (JSDOM)', () => {
     fireEvent.pointerUp(canvas, { clientX: 128, clientY: 0, button: 0 });
     expect(screen.queryByTestId('vtt-ruler-readout')).toBeNull();
   });
+
+  it('forwards scene.distanceMetric to VttCanvasStage ruler readout', () => {
+    const cam = createDefaultCamera();
+    const handlers = { onCameraChange: vi.fn(), onSelectToken: vi.fn(), onMoveToken: vi.fn() };
+    const { rerender } = render(
+      <VttCanvasStage
+        scene={createVttScene({ distanceMetric: 'alternating-5-10-5' })}
+        camera={cam} tool="ruler" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="light" t={t} {...handlers}
+      />,
+    );
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 64, clientY: 64 });
+    fireEvent.keyDown(window, { key: ' ', code: 'Space' });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('15 ft (3.0 cells) · 5ft + 10ft');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+
+    rerender(
+      <VttCanvasStage
+        scene={createVttScene({ distanceMetric: 'chebyshev' })}
+        camera={cam} tool="ruler" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="light" t={t} {...handlers}
+      />,
+    );
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('10 ft (2.0 cells)');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+  });
 });

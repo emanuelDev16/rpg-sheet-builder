@@ -14,7 +14,7 @@ Audita e refina interface, HUD e acessibilidade do GridSheet Web (nunca alterar 
 ## Princípios Obrigatórios
 
 ### 1. Token Discipline (UI/UX Pro Max)
-- Usar exclusivamente tokens semânticos de `src/index.css` (cores, superfícies, tipografia e `--z-*`), sem introduzir Tailwind ou shadcn.
+- Usar exclusivamente tokens semânticos de `src/index.css` (cores, superfícies, tipografia e `--z-*`) com o Tailwind CSS v4 já adotado, sem introduzir shadcn ou novas bibliotecas de UI.
 - Aplicar tipografia tabular (`--font-mono` / `JetBrains Mono` com `tabular-nums`) em números, distâncias, HP, dados e contadores.
 - Manter escala visual consistente e renderizar popovers/dropdowns via `<AnchoredPopover>` (nunca `position: absolute` dentro de containers com `overflow`).
 
