@@ -6,7 +6,7 @@ import {
 import type { VttFogOfWarState, VttFogOp } from '../../core/vtt/fogOfWar';
 import { getTokenConditionDef, isValidTokenConditionId, type VttTokenConditionTone } from '../../core/vtt/tokenConditions';
 import type { VttCamera, VttPingEvent, VttPoint, VttRulerSnapMode, VttScene, VttToken, VttTokenConditionId } from '../../core/vtt/types';
-import { getCyberpunkRangeBand, type CyberpunkRangeBand } from '../../core/vtt/vttSystemRules';
+import { getCyberpunkRangeBand, getVttSystemProfile, type CyberpunkRangeBand } from '../../core/vtt/vttSystemRules';
 import type { ThemeMode } from '../../utils/theme';
 
 export function isPointCoveredByFog(fog: VttFogOfWarState | undefined, x: number, y: number): boolean {
@@ -333,7 +333,8 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
         for (let i = 0; i < scPts.length - 1; i += 1) {
           ctx.fillStyle = pal.ruler; ctx.beginPath(); ctx.arc(scPts[i].x, scPts[i].y, 4, 0, Math.PI * 2); ctx.fill();
         }
-        const poly = measurePolylineDistance(pts, scene.gridSize, scene.unitsPerCell, scene.distanceMetric);
+        const effectiveMetric = scene.distanceMetric ?? getVttSystemProfile(scene.systemId).defaultMetric;
+        const poly = measurePolylineDistance(pts, scene.gridSize, scene.unitsPerCell, effectiveMetric);
         if (poly.segments.length > 1) {
           ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           poly.segments.forEach((seg, i) => {
@@ -485,9 +486,10 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
     onCommitFogOp?.({ id, mode: fogMode, shape: 'circle', x: d.start.x, y: d.start.y, radius });
   };
 
+  const effectiveMetric = scene.distanceMetric ?? getVttSystemProfile(scene.systemId).defaultMetric;
   const rulerPoints = ruler ? [...ruler.waypoints, ruler.current] : [];
   const rulerMetrics = rulerPoints.length >= 2
-    ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell, scene.distanceMetric)
+    ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell, effectiveMetric)
     : null;
   const cyberpunkBand: CyberpunkRangeBand | null = rulerMetrics && scene.systemId === 'cyberpunk'
     ? getCyberpunkRangeBand(toCyberpunkMeters(rulerMetrics.totalUnits, rulerMetrics.totalCells, scene.unitLabel))

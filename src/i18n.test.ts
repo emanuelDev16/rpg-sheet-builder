@@ -341,6 +341,18 @@ describe('Strict i18n dictionary parity & fallback', () => {
       'app.fieldDefault.calculated',
       'app.xpBackgroundFlash',
       'theme.eink',
+      'vtt.rules.system.wod-v20',
+      'vtt.rules.system.wod-v5',
+      'vtt.rules.system.dnd5e',
+      'vtt.rules.system.cyberpunk',
+      'vtt.rules.metric.chebyshev',
+      'vtt.cyberpunk.band.0-6m',
+      'vtt.cyberpunk.band.7-12m',
+      'vtt.cyberpunk.band.13-25m',
+      'vtt.cyberpunk.band.26-50m',
+      'vtt.cyberpunk.band.51-100m',
+      'vtt.cyberpunk.band.101m+',
+      'vtt.badge.sp',
     ]);
 
     const extractPlaceholders = (s: string) =>

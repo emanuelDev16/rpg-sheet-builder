@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../core/i18n';
 import { createDefaultSheet } from '../../core/sheetModel';
+import { createCyberpunkPreset, createDnd5ePreset } from '../../core/sheetPresets';
 import { createDefaultCamera } from '../../core/vtt/camera';
 import { createVttScene } from '../../core/vtt/vttSceneModel';
 import { VttBoardView } from './VttBoardView';
@@ -535,5 +536,51 @@ describe('VttBoardView UI (JSDOM)', () => {
       />,
     );
     expect(ctxSpy.fillText.mock.calls.map((c) => String(c[0]))).toContain('AC 18');
+
+    rerender(
+      <VttCanvasStage
+        scene={createVttScene({ systemId: 'dnd5e' })}
+        camera={cam} tool="ruler" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="light" t={t} {...handlers}
+      />,
+    );
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('10 ft (2.0 cells)');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+  });
+
+  it('extracts D&D 5e AC / Cyberpunk SP on sheet spawn, skips broken AC formulas, and shows read-only rules for players', () => {
+    const dndSheet = createDnd5ePreset();
+    const { unmount } = render(<VttBoardView activeSheet={dndSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.some((c) => /^AC \d+$/.test(String(c[0])))).toBe(true);
+    unmount();
+
+    localStorage.clear();
+    ctxSpy.fillText.mockClear();
+    const brokenAcSheet = {
+      ...dndSheet,
+      cards: dndSheet.cards.map((c) => ({
+        ...c,
+        fields: c.fields.map((f) => (f.id === 'f_ac' ? { ...f, formula: '10 + (' } : f)),
+      })),
+    };
+    const rBroken = render(<VttBoardView activeSheet={brokenAcSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.some((c) => /^AC \d+$/.test(String(c[0])))).toBe(false);
+    rBroken.unmount();
+
+    localStorage.clear();
+    ctxSpy.fillText.mockClear();
+    const cpSheet = createCyberpunkPreset();
+    const rCp = render(<VttBoardView activeSheet={cpSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.map((c) => String(c[0]))).toContain(`SP ${cpSheet.cyberpunkState?.armor?.body?.sp ?? 11}`);
+    rCp.unmount();
+
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} activeCampaignId="c1" campaignRole="player" onBackToSheet={vi.fn()} />);
+    expect(screen.getByTestId('vtt-scene-rules-readonly')).toBeTruthy();
+    expect(screen.queryByTestId('vtt-scene-system-select')).toBeNull();
   });
 });

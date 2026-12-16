@@ -53,8 +53,9 @@ function extractSheetDefense(sheet: CharacterSheetState): { ac?: number; sp?: nu
   if (sys === 'dnd5e') {
     const ev = evaluateSheet(sheet);
     const acField = fields.find((f) => f.id === 'f_ac' || f.key.trim().toLowerCase() === 'armor_class' || f.key.trim().toLowerCase() === 'ac');
+    const calc = acField?.kind === 'calculated' ? ev.computedByFieldId[acField.id] : undefined;
     const raw = acField?.kind === 'calculated'
-      ? ev.computedByFieldId[acField.id]?.value
+      ? (calc?.ok ? calc.value : undefined)
       : (typeof acField?.value === 'number' ? acField.value : ev.variables.armor_class);
     return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 999 ? { ac: Math.round(raw) } : {};
   }
@@ -66,6 +67,8 @@ function extractSheetDefense(sheet: CharacterSheetState): { ac?: number; sp?: nu
   }
   return {};
 }
+
+const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
 export const VttBoardView: React.FC<VttBoardViewProps> = ({
   activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
@@ -128,8 +131,6 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
     () => sidebarScene.tokens.find((tok) => tok.id === selectedTokenId) ?? null,
     [sidebarScene.tokens, selectedTokenId],
   );
-
-const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
   const spawnToken = (
     name: string, color: string, hpCurrent?: number, hpMax?: number, sheetId?: string, defense?: { ac?: number; sp?: number },
