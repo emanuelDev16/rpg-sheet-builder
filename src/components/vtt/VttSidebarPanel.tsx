@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
 import type { VttScene, VttToken, VttTokenConditionId } from '../../core/vtt/types';
+import { VttSceneRulesControls } from './VttSceneRulesControls';
 import { VttTokenConditionsPicker } from './VttTokenConditionsPicker';
 
 export interface VttSidebarPanelProps {
@@ -8,6 +9,7 @@ export interface VttSidebarPanelProps {
   sheetName: string;
   selectedToken: VttToken | null;
   bgError: string | null;
+  canManageScene?: boolean;
   t: TranslateFn;
   onSpawnFromSheet: () => void;
   onSpawnNpc: (name: string, hpMax?: number) => void;
@@ -19,6 +21,7 @@ export interface VttSidebarPanelProps {
   onAddInitiative: (name: string, score: number, tokenId?: string) => void;
   onRemoveInitiative: (entryId: string) => void;
   onNextTurn: () => void;
+  onUpdateScene?: (patch: Partial<Omit<VttScene, 'id' | 'tokens' | 'initiative' | 'fogOfWar'>>) => void;
   onApplyBackgroundUrl: (url: string) => void;
   onUploadBackgroundFile: (file: File) => void;
   onClearBackground: () => void;
@@ -29,9 +32,9 @@ const onEnterKey = (fn: () => void) => (e: React.KeyboardEvent<HTMLInputElement>
 };
 
 export const VttSidebarPanel: React.FC<VttSidebarPanelProps> = ({
-  scene, sheetName, selectedToken, bgError, t,
+  scene, sheetName, selectedToken, bgError, canManageScene = true, t,
   onSpawnFromSheet, onSpawnNpc, onSelectToken, onUpdateToken, onToggleTokenCondition, onNudgeToken, onDeleteToken,
-  onAddInitiative, onRemoveInitiative, onNextTurn, onApplyBackgroundUrl, onUploadBackgroundFile, onClearBackground,
+  onAddInitiative, onRemoveInitiative, onNextTurn, onUpdateScene, onApplyBackgroundUrl, onUploadBackgroundFile, onClearBackground,
 }) => {
   const [npcName, setNpcName] = useState('');
   const [npcHp, setNpcHp] = useState('10');
@@ -118,46 +121,33 @@ export const VttSidebarPanel: React.FC<VttSidebarPanelProps> = ({
             <button type="button" data-testid="vtt-toggle-hidden-btn" aria-pressed={selectedToken.isHidden}
               className={`vtt-btn w-full ${selectedToken.isHidden ? 'vtt-btn--active' : 'vtt-btn--secondary'}`}
               onClick={() => onUpdateToken(selectedToken.id, { isHidden: !selectedToken.isHidden })}>{t('vtt.hiddenToggle')}</button>
-            <VttTokenConditionsPicker
-              activeConditions={selectedToken.conditions}
-              t={t}
-              onToggle={(cid) => onToggleTokenCondition(selectedToken.id, cid)}
-            />
-            <p className="vtt-label" data-testid="vtt-token-coords">
-              {t('vtt.nudgeLabel', { x: Math.round(selectedToken.x), y: Math.round(selectedToken.y) })}
-            </p>
+            <VttTokenConditionsPicker activeConditions={selectedToken.conditions} t={t} onToggle={(cid) => onToggleTokenCondition(selectedToken.id, cid)} />
+            <p className="vtt-label" data-testid="vtt-token-coords">{t('vtt.nudgeLabel', { x: Math.round(selectedToken.x), y: Math.round(selectedToken.y) })}</p>
             <div className="vtt-nudge-grid">
               <span />
               {nudges.map(([dir, dx, dy, key, arrow], i) => (
                 <React.Fragment key={dir}>
-                  <button type="button" data-testid={`vtt-nudge-${dir}`} className="vtt-btn vtt-btn--secondary" aria-label={t(key)}
-                    onClick={() => onNudgeToken(selectedToken.id, dx, dy)}>{arrow}</button>
+                  <button type="button" data-testid={`vtt-nudge-${dir}`} className="vtt-btn vtt-btn--secondary" aria-label={t(key)} onClick={() => onNudgeToken(selectedToken.id, dx, dy)}>{arrow}</button>
                   {i === 0 && <span />}
                 </React.Fragment>
               ))}
             </div>
-            <button type="button" data-testid="vtt-delete-token-btn" className="vtt-btn vtt-btn--danger w-full"
-              onClick={() => onDeleteToken(selectedToken.id)}>{t('vtt.deleteTokenBtn')}</button>
+            <button type="button" data-testid="vtt-delete-token-btn" className="vtt-btn vtt-btn--danger w-full" onClick={() => onDeleteToken(selectedToken.id)}>{t('vtt.deleteTokenBtn')}</button>
           </div>
         )}
       </section>
-
       <section className="vtt-section">
         <div className="flex items-center justify-between gap-2">
           <h2 className="vtt-section-title">{t('vtt.initiativeSection')}</h2>
-          <button type="button" data-testid="vtt-next-turn-btn" aria-disabled={scene.initiative.length === 0}
-            className="vtt-btn vtt-btn--primary" onClick={() => { if (scene.initiative.length > 0) onNextTurn(); }}>{t('vtt.initNextTurnBtn')}</button>
+          <button type="button" data-testid="vtt-next-turn-btn" aria-disabled={scene.initiative.length === 0} className="vtt-btn vtt-btn--primary" onClick={() => { if (scene.initiative.length > 0) onNextTurn(); }}>{t('vtt.initNextTurnBtn')}</button>
         </div>
         <div className="grid grid-cols-[1fr_68px_auto] gap-1.5">
-          <input type="text" className="vtt-input min-w-0" aria-label={t('vtt.initActorLabel')} placeholder={t('vtt.initActorPlaceholder')}
-            value={initName} onChange={(e) => setInitName(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
-          <input type="number" className="vtt-input min-w-0" aria-label={t('vtt.initRollLabel')}
-            value={initScore} onChange={(e) => setInitScore(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
+          <input type="text" className="vtt-input min-w-0" aria-label={t('vtt.initActorLabel')} placeholder={t('vtt.initActorPlaceholder')} value={initName} onChange={(e) => setInitName(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
+          <input type="number" className="vtt-input min-w-0" aria-label={t('vtt.initRollLabel')} value={initScore} onChange={(e) => setInitScore(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
           <button type="button" data-testid="vtt-init-add-btn" className="vtt-btn vtt-btn--secondary" onClick={submitInit}>{t('vtt.initAddBtn')}</button>
         </div>
         {selectedToken && (
-          <button type="button" data-testid="vtt-init-add-selected-btn" className="vtt-btn vtt-btn--secondary w-full"
-            onClick={() => { const n = Number.parseFloat(initScore); onAddInitiative(selectedToken.name, Number.isFinite(n) ? n : 10, selectedToken.id); }}>{t('vtt.initAddSelectedBtn')}</button>
+          <button type="button" data-testid="vtt-init-add-selected-btn" className="vtt-btn vtt-btn--secondary w-full" onClick={() => { const n = Number.parseFloat(initScore); onAddInitiative(selectedToken.name, Number.isFinite(n) ? n : 10, selectedToken.id); }}>{t('vtt.initAddSelectedBtn')}</button>
         )}
         {scene.initiative.length === 0 ? (
           <p className="font-mono-tech text-xs text-[var(--ink-muted)]">{t('vtt.initEmpty')}</p>
@@ -168,29 +158,24 @@ export const VttSidebarPanel: React.FC<VttSidebarPanelProps> = ({
                 <span className="truncate font-bold">{entry.initiative} · {entry.name}</span>
                 <span className="flex items-center gap-1">
                   {idx === scene.activeTurnIndex && <span className="vtt-pill">{t('vtt.initActiveBadge')}</span>}
-                  <button type="button" className="vtt-btn vtt-btn--secondary" aria-label={t('vtt.initRemoveBtn', { name: entry.name })}
-                    onClick={() => onRemoveInitiative(entry.id)}>×</button>
+                  <button type="button" className="vtt-btn vtt-btn--secondary" aria-label={t('vtt.initRemoveBtn', { name: entry.name })} onClick={() => onRemoveInitiative(entry.id)}>×</button>
                 </span>
               </li>
             ))}
           </ol>
         )}
       </section>
-
+      {onUpdateScene && <VttSceneRulesControls scene={scene} canEdit={canManageScene} t={t} onUpdateScene={onUpdateScene} />}
       <section className="vtt-section">
         <h2 className="vtt-section-title">{t('vtt.bgSection')}</h2>
         <div className="flex gap-1.5">
-          <input type="url" className="vtt-input flex-1 min-w-0" aria-label={t('vtt.bgUrlLabel')} placeholder={t('vtt.bgUrlPlaceholder')}
-            value={bgUrl} onChange={(e) => setBgUrl(e.target.value)} onKeyDown={onEnterKey(() => onApplyBackgroundUrl(bgUrl))} />
-          <button type="button" data-testid="vtt-bg-apply-btn" className="vtt-btn vtt-btn--secondary" onClick={() => onApplyBackgroundUrl(bgUrl)}>
-            {t('vtt.bgApplyBtn')}
-          </button>
+          <input type="url" className="vtt-input flex-1 min-w-0" aria-label={t('vtt.bgUrlLabel')} placeholder={t('vtt.bgUrlPlaceholder')} value={bgUrl} onChange={(e) => setBgUrl(e.target.value)} onKeyDown={onEnterKey(() => onApplyBackgroundUrl(bgUrl))} />
+          <button type="button" data-testid="vtt-bg-apply-btn" className="vtt-btn vtt-btn--secondary" onClick={() => onApplyBackgroundUrl(bgUrl)}>{t('vtt.bgApplyBtn')}</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="vtt-btn vtt-btn--secondary cursor-pointer inline-flex items-center">
             <span>{t('vtt.bgUploadLabel')}</span>
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only"
-              onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadBackgroundFile(f); e.target.value = ''; }} />
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadBackgroundFile(f); e.target.value = ''; }} />
           </label>
           <button type="button" data-testid="vtt-bg-clear-btn" className="vtt-btn vtt-btn--secondary" onClick={onClearBackground}>{t('vtt.bgClearBtn')}</button>
         </div>

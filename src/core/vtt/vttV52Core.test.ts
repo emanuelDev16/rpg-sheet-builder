@@ -9,7 +9,7 @@ import {
   getTokenConditionDef, getTokenConditionsForSystem, isValidTokenConditionId,
   VTT_MAX_TOKEN_CONDITIONS, VTT_TOKEN_CONDITIONS,
 } from './tokenConditions.ts';
-import type { VttDistanceMetric, VttPoint, VttToken, VttTokenConditionId } from './types.ts';
+import type { VttDistanceMetric, VttPoint, VttSceneSystemId, VttToken, VttTokenConditionId } from './types.ts';
 import {
   clearLocalVttScene, loadLocalVttScene, loadLocalVttWorkspace, makeVttUuid,
   saveLocalVttScene, saveLocalVttWorkspace, VTT_LOCAL_DB_NAME, VTT_LOCAL_DB_VERSION,
@@ -21,7 +21,8 @@ import {
 } from './vttSceneModel.ts';
 import { createVttService } from './vttService.ts';
 import {
-  getCyberpunkRangeBand, getVttSystemProfile, isValidVttDistanceMetric, VTT_DISTANCE_METRICS,
+  getCyberpunkRangeBand, getVttSystemProfile, isValidVttDistanceMetric, isValidVttSceneSystemId,
+  VTT_DISTANCE_METRICS, VTT_SCENE_SYSTEM_IDS,
 } from './vttSystemRules.ts';
 
 const FUZZ_OPTS = getFuzzOptions(20261206, 200);
@@ -367,5 +368,50 @@ describe('VTT v5.2 Pure Core', () => {
     expect(wodIds).not.toContain('in_cover');
 
     expect(getTokenConditionsForSystem('all')).toHaveLength(24);
+  });
+
+  it('validates and persists optional scene.systemId and token ac/sp defensively', async () => {
+    expect(VTT_SCENE_SYSTEM_IDS).toEqual(['wod-v20', 'wod-v5', 'dnd5e', 'cyberpunk', 'generic']);
+    expect(isValidVttSceneSystemId('cyberpunk')).toBe(true);
+    expect(isValidVttSceneSystemId('shadowrun')).toBe(false);
+    expect(isValidVttSceneSystemId(42)).toBe(false);
+
+    const sc = createVttScene({ id: 'sys-1', name: 'Night City', systemId: 'cyberpunk', unitLabel: 'm', unitsPerCell: 2 });
+    expect(sc.systemId).toBe('cyberpunk');
+    expect(validateVttScene(sc).valid).toBe(true);
+    expect(updateVttScene(sc, { systemId: 'dnd5e' }).systemId).toBe('dnd5e');
+    expect(updateVttScene(sc, { systemId: 'bogus' as unknown as VttSceneSystemId }).systemId).toBe('cyberpunk');
+    expect(validateVttScene({ ...sc, systemId: 'bogus' as unknown as VttSceneSystemId }).valid).toBe(false);
+
+    expect(validateVttToken(makeTok('t-ac', { ac: 18 })).valid).toBe(true);
+    expect(validateVttToken(makeTok('t-sp', { sp: 11 })).valid).toBe(true);
+    expect(validateVttToken(makeTok('t-bad-ac', { ac: -1 })).valid).toBe(false);
+    expect(validateVttToken(makeTok('t-bad-sp', { sp: Number.NaN })).valid).toBe(false);
+
+    const row = {
+      id: 'sys-1', campaign_id: 'c1', name: 'Night City', is_active: true, updated_at: '2026-12-07T10:00:00Z',
+      config: {
+        gridSize: 64, gridColor: '#888888', gridVisible: true, unitsPerCell: 2, unitLabel: 'm',
+        systemId: 'cyberpunk', distanceMetric: 'euclidean', width: 2048, height: 2048, initiative: [], activeTurnIndex: 0,
+      },
+    };
+    const tokRow = {
+      id: 't-sp', scene_id: 'sys-1', campaign_id: 'c1', owner_user_id: null, name: 'V',
+      x: 32, y: 32, is_hidden: false, updated_at: '2026-12-07T10:00:00Z',
+      payload: { sizeCells: 1, color: '#111111', label: 'V', sp: 11 },
+    };
+    const from = vi.fn((table: string) => {
+      const b = {
+        select: vi.fn(() => b), upsert: vi.fn(() => b), eq: vi.fn(() => b),
+        order: vi.fn(async () => ({ data: table === 'vtt_scenes' ? [row] : [tokRow], error: null })),
+        single: vi.fn(async () => ({ data: table === 'vtt_scenes' ? row : tokRow, error: null })),
+      };
+      return b;
+    });
+    const svc = createVttService({ from } as unknown as SupabaseClient);
+    const upScene = await svc.upsertScene('c1', sc, true);
+    expect(upScene.ok && upScene.data.scene.systemId).toBe('cyberpunk');
+    const upTok = await svc.upsertToken('c1', 'sys-1', makeTok('t-sp', { sp: 11 }));
+    expect(upTok.ok && upTok.data.token.sp).toBe(11);
   });
 });

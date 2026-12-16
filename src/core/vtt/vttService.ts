@@ -39,6 +39,7 @@ function parseSceneRow(row: unknown): { ok: true; record: VttSceneRecord } | { o
     id, name,
     gridSize: c.gridSize as number, gridColor: c.gridColor as string, gridVisible: c.gridVisible as boolean,
     unitsPerCell: c.unitsPerCell as number, unitLabel: c.unitLabel as string,
+    ...(c.systemId !== undefined ? { systemId: c.systemId as VttScene['systemId'] } : {}),
     ...(c.distanceMetric !== undefined ? { distanceMetric: c.distanceMetric as VttScene['distanceMetric'] } : {}),
     width: c.width as number, height: c.height as number,
     ...(c.backgroundUrl !== undefined ? { backgroundUrl: c.backgroundUrl as string } : {}),
@@ -69,6 +70,8 @@ function parseTokenRow(row: unknown): { ok: true; record: VttTokenRecord } | { o
     ...(ownerUserId ? { ownerUserId } : {}),
     ...(p.hpCurrent !== undefined ? { hpCurrent: p.hpCurrent as number } : {}),
     ...(p.hpMax !== undefined ? { hpMax: p.hpMax as number } : {}),
+    ...(p.ac !== undefined ? { ac: p.ac as number } : {}),
+    ...(p.sp !== undefined ? { sp: p.sp as number } : {}),
     ...(p.conditions !== undefined ? { conditions: p.conditions as VttToken['conditions'] } : {}),
   };
   const check = validateVttToken(candidate);
@@ -79,6 +82,7 @@ const sceneToDbConfig = (s: VttScene): Record<string, unknown> => {
   const bg = sanitizeVttBackgroundUrl(s.backgroundUrl);
   return {
     gridSize: s.gridSize, gridColor: s.gridColor, gridVisible: s.gridVisible, unitsPerCell: s.unitsPerCell, unitLabel: s.unitLabel,
+    ...(s.systemId !== undefined ? { systemId: s.systemId } : {}),
     ...(s.distanceMetric !== undefined ? { distanceMetric: s.distanceMetric } : {}),
     width: s.width, height: s.height, ...(bg ? { backgroundUrl: bg } : {}),
     initiative: s.initiative, activeTurnIndex: s.activeTurnIndex,
@@ -90,6 +94,8 @@ const tokenToDbPayload = (t: VttToken): Record<string, unknown> => ({
   ...(t.sheetId !== undefined ? { sheetId: t.sheetId } : {}),
   ...(t.hpCurrent !== undefined ? { hpCurrent: t.hpCurrent } : {}),
   ...(t.hpMax !== undefined ? { hpMax: t.hpMax } : {}),
+  ...(t.ac !== undefined ? { ac: t.ac } : {}),
+  ...(t.sp !== undefined ? { sp: t.sp } : {}),
   ...(t.conditions !== undefined ? { conditions: t.conditions } : {}),
 });
 

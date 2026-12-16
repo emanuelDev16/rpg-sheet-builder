@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../core/i18n';
 import { createDefaultSheet } from '../../core/sheetModel';
+import { createCyberpunkPreset, createDnd5ePreset } from '../../core/sheetPresets';
 import { createDefaultCamera } from '../../core/vtt/camera';
 import { createVttScene } from '../../core/vtt/vttSceneModel';
 import { VttBoardView } from './VttBoardView';
@@ -456,5 +457,130 @@ describe('VttBoardView UI (JSDOM)', () => {
     fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
     expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('10 ft (2.0 cells)');
     fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+  });
+
+  it('switches scene system presets, preserves manual metric/unit overrides, and updates ruler measurement', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    const sysSelect = screen.getByTestId('vtt-scene-system-select') as HTMLSelectElement;
+    const metricSelect = screen.getByTestId('vtt-scene-metric-select') as HTMLSelectElement;
+    const unitSelect = screen.getByTestId('vtt-scene-unit-select') as HTMLSelectElement;
+
+    fireEvent.change(sysSelect, { target: { value: 'dnd5e' } });
+    expect(metricSelect.value).toBe('chebyshev');
+    expect(unitSelect.value).toBe('ft');
+
+    fireEvent.change(metricSelect, { target: { value: 'alternating-5-10-5' } });
+    fireEvent.change(unitSelect, { target: { value: 'sq' } });
+    expect(sysSelect.value).toBe('dnd5e');
+    expect(metricSelect.value).toBe('alternating-5-10-5');
+    expect(unitSelect.value).toBe('sq');
+
+    fireEvent.change(sysSelect, { target: { value: 'cyberpunk' } });
+    expect(metricSelect.value).toBe('euclidean');
+    expect(unitSelect.value).toBe('m');
+
+    fireEvent.keyDown(window, { key: 'r' });
+    fireEvent.click(screen.getByTestId('vtt-ruler-snap-free'));
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 0 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('4 m (2.0 cells)');
+    expect(screen.getByTestId('vtt-ruler-range-band').textContent).toContain('0–6m');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 0, button: 0 });
+
+    fireEvent.change(sysSelect, { target: { value: 'wod-v20' } });
+    expect(metricSelect.value).toBe('euclidean');
+    expect(unitSelect.value).toBe('m');
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 0 });
+    expect(screen.queryByTestId('vtt-ruler-range-band')).toBeNull();
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 0, button: 0 });
+  });
+
+  it('displays Cyberpunk RED DV range bands across thresholds and AC/SP badges in high-contrast e-ink', () => {
+    const cam = createDefaultCamera();
+    const handlers = { onCameraChange: vi.fn(), onSelectToken: vi.fn(), onMoveToken: vi.fn() };
+    const cpScene = createVttScene({
+      systemId: 'cyberpunk', unitLabel: 'm', unitsPerCell: 2, distanceMetric: 'euclidean',
+      tokens: [{ id: 'cp-1', name: 'V', x: 64, y: 64, sizeCells: 1, color: '#cc0000', label: 'V', sp: 11, isHidden: false }],
+    });
+    const { rerender } = render(
+      <VttCanvasStage
+        scene={cpScene} camera={cam} tool="ruler" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="eink" t={t} {...handlers}
+      />,
+    );
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 256, clientY: 0 });
+    expect(screen.getByTestId('vtt-ruler-range-band').textContent).toContain('7–12m');
+    fireEvent.pointerMove(canvas, { clientX: 512, clientY: 0 });
+    expect(screen.getByTestId('vtt-ruler-range-band').textContent).toContain('13–25m');
+    fireEvent.pointerUp(canvas, { clientX: 512, clientY: 0, button: 0 });
+
+    const texts = ctxSpy.fillText.mock.calls.map((c) => String(c[0]));
+    expect(texts).toContain('SP 11');
+    expect(ctxSpy.shadowBlur).toBe(0);
+    expect(ctxSpy.__fills.every((c) => c === '#FFFFFF' || c === '#0B0B0B')).toBe(true);
+    expect(ctxSpy.__strokes.every((c) => c === '#FFFFFF' || c === '#0B0B0B')).toBe(true);
+
+    const dndScene = createVttScene({
+      systemId: 'dnd5e', unitLabel: 'ft', unitsPerCell: 5, distanceMetric: 'chebyshev',
+      tokens: [{ id: 'dnd-1', name: 'Fighter', x: 64, y: 64, sizeCells: 1, color: '#1D4ED8', label: 'F', ac: 18, isHidden: false }],
+    });
+    ctxSpy.fillText.mockClear();
+    rerender(
+      <VttCanvasStage
+        scene={dndScene} camera={cam} tool="select" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="light" t={t} {...handlers}
+      />,
+    );
+    expect(ctxSpy.fillText.mock.calls.map((c) => String(c[0]))).toContain('AC 18');
+
+    rerender(
+      <VttCanvasStage
+        scene={createVttScene({ systemId: 'dnd5e' })}
+        camera={cam} tool="ruler" snapToGrid={true} rulerSnapMode="free"
+        selectedTokenId={null} theme="light" t={t} {...handlers}
+      />,
+    );
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('10 ft (2.0 cells)');
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+  });
+
+  it('extracts D&D 5e AC / Cyberpunk SP on sheet spawn, skips broken AC formulas, and shows read-only rules for players', () => {
+    const dndSheet = createDnd5ePreset();
+    const { unmount } = render(<VttBoardView activeSheet={dndSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.some((c) => /^AC \d+$/.test(String(c[0])))).toBe(true);
+    unmount();
+
+    localStorage.clear();
+    ctxSpy.fillText.mockClear();
+    const brokenAcSheet = {
+      ...dndSheet,
+      cards: dndSheet.cards.map((c) => ({
+        ...c,
+        fields: c.fields.map((f) => (f.id === 'f_ac' ? { ...f, formula: '10 + (' } : f)),
+      })),
+    };
+    const rBroken = render(<VttBoardView activeSheet={brokenAcSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.some((c) => /^AC \d+$/.test(String(c[0])))).toBe(false);
+    rBroken.unmount();
+
+    localStorage.clear();
+    ctxSpy.fillText.mockClear();
+    const cpSheet = createCyberpunkPreset();
+    const rCp = render(<VttBoardView activeSheet={cpSheet} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+    expect(ctxSpy.fillText.mock.calls.map((c) => String(c[0]))).toContain(`SP ${cpSheet.cyberpunkState?.armor?.body?.sp ?? 11}`);
+    rCp.unmount();
+
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} activeCampaignId="c1" campaignRole="player" onBackToSheet={vi.fn()} />);
+    expect(screen.getByTestId('vtt-scene-rules-readonly')).toBeTruthy();
+    expect(screen.queryByTestId('vtt-scene-system-select')).toBeNull();
   });
 });
