@@ -150,4 +150,39 @@ describe('VTT system-scoped conditions & contextual initiative (JSDOM)', () => {
     fireEvent.click(screen.getByTestId('vtt-next-turn-btn'));
     expect(onNextTurn).toHaveBeenCalledTimes(1);
   });
+
+  it('scopes roll result to scene.id, parses scientific-notation modifiers, and caps Actor length at 120', () => {
+    const onAdd = vi.fn();
+    vi.spyOn(Math, 'random').mockReturnValue(0.0);
+    const { rerender } = render(
+      <VttInitiativePanel
+        scene={createVttScene({ id: 'scene-1', systemId: 'dnd5e' })}
+        selectedToken={null}
+        t={t}
+        onAddInitiative={onAdd}
+        onRemoveInitiative={vi.fn()}
+        onNextTurn={vi.fn()}
+      />,
+    );
+
+    const actorInput = screen.getByLabelText('Actor') as HTMLInputElement;
+    expect(actorInput.maxLength).toBe(120);
+    fireEvent.change(actorInput, { target: { value: 'Wizard' } });
+    fireEvent.change(screen.getByLabelText('Mod (DEX)'), { target: { value: '1e2' } });
+    fireEvent.click(screen.getByTestId('vtt-init-roll-btn'));
+    expect(onAdd).toHaveBeenLastCalledWith('Wizard', 101);
+    expect(screen.getByTestId('vtt-init-roll-result').textContent).toContain('1d20 (1) + 100 = 101');
+
+    rerender(
+      <VttInitiativePanel
+        scene={createVttScene({ id: 'scene-2', systemId: 'dnd5e' })}
+        selectedToken={null}
+        t={t}
+        onAddInitiative={onAdd}
+        onRemoveInitiative={vi.fn()}
+        onNextTurn={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('vtt-init-roll-result')).toBeNull();
+  });
 });

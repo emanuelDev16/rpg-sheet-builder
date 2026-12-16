@@ -54,7 +54,7 @@ export const VttInitiativePanel: React.FC<VttInitiativePanelProps> = ({
   const [initName, setInitName] = useState('');
   const [initScore, setInitScore] = useState('10');
   const [initMod, setInitMod] = useState('0');
-  const [lastRoll, setLastRoll] = useState<(ContextualInitRoll & { systemId: RollableInitSystemId }) | null>(null);
+  const [lastRoll, setLastRoll] = useState<(ContextualInitRoll & { sceneId: string; systemId: RollableInitSystemId }) | null>(null);
   const actorId = useId();
   const scoreId = useId();
   const modId = useId();
@@ -73,10 +73,10 @@ export const VttInitiativePanel: React.FC<VttInitiativePanelProps> = ({
   };
 
   const handleQuickRoll = (sys: RollableInitSystemId) => {
-    const parsedMod = Number.parseInt(initMod, 10);
-    const res = rollContextualInitiative(sys, Number.isFinite(parsedMod) ? parsedMod : 0);
+    const rawMod = initMod.trim() === '' ? 0 : Number(initMod);
+    const res = rollContextualInitiative(sys, Number.isFinite(rawMod) ? Math.trunc(rawMod) : 0);
     setInitScore(String(res.total));
-    setLastRoll({ ...res, systemId: sys });
+    setLastRoll({ ...res, sceneId: scene.id, systemId: sys });
     const typed = initName.trim();
     if (typed) {
       onAddInitiative(typed, res.total);
@@ -107,10 +107,10 @@ export const VttInitiativePanel: React.FC<VttInitiativePanelProps> = ({
 
       {rollSystem && (
         <div data-testid="vtt-init-quick-roll" className="space-y-1">
-          <div className="grid grid-cols-[84px_1fr] gap-1.5 items-end">
-            <div>
-              <label htmlFor={modId} className="vtt-label mb-0.5">{t(ROLL_META[rollSystem].modKey)}</label>
-              <input id={modId} type="number" data-testid="vtt-init-mod-input" className="vtt-input w-full"
+          <div className="grid grid-cols-[minmax(96px,112px)_minmax(0,1fr)] gap-1.5 items-end">
+            <div className="min-w-0">
+              <label htmlFor={modId} className="vtt-label mb-0.5 truncate">{t(ROLL_META[rollSystem].modKey)}</label>
+              <input id={modId} type="number" data-testid="vtt-init-mod-input" className="vtt-input w-full min-w-0"
                 value={initMod} onChange={(e) => setInitMod(e.target.value)} onKeyDown={onEnterKey(() => handleQuickRoll(rollSystem))} />
             </div>
             <button type="button" data-testid="vtt-init-roll-btn" className="vtt-btn vtt-btn--secondary w-full"
@@ -123,7 +123,7 @@ export const VttInitiativePanel: React.FC<VttInitiativePanelProps> = ({
               {t('vtt.init.cyberpunkNoExplodeHint')}
             </p>
           )}
-          {lastRoll && lastRoll.systemId === rollSystem && (
+          {lastRoll && lastRoll.sceneId === scene.id && lastRoll.systemId === rollSystem && (
             <p role="status" data-testid="vtt-init-roll-result" className="font-mono-tech text-[11px] text-[var(--text-primary)]">
               {t('vtt.init.rollResult', {
                 sides: lastRoll.sides,
@@ -136,14 +136,14 @@ export const VttInitiativePanel: React.FC<VttInitiativePanelProps> = ({
         </div>
       )}
 
-      <div className="grid grid-cols-[1fr_68px_auto] gap-1.5 items-end">
-        <div>
-          <label htmlFor={actorId} className="vtt-label mb-0.5">{t('vtt.initActorLabel')}</label>
-          <input id={actorId} type="text" className="vtt-input w-full min-w-0" placeholder={t('vtt.initActorPlaceholder')}
+      <div className="grid grid-cols-[minmax(0,1fr)_72px_auto] gap-1.5 items-end">
+        <div className="min-w-0">
+          <label htmlFor={actorId} className="vtt-label mb-0.5 truncate">{t('vtt.initActorLabel')}</label>
+          <input id={actorId} type="text" maxLength={120} className="vtt-input w-full min-w-0" placeholder={t('vtt.initActorPlaceholder')}
             value={initName} onChange={(e) => setInitName(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
         </div>
-        <div>
-          <label htmlFor={scoreId} className="vtt-label mb-0.5">{t('vtt.initRollLabel')}</label>
+        <div className="min-w-0">
+          <label htmlFor={scoreId} className="vtt-label mb-0.5 truncate">{t('vtt.initRollLabel')}</label>
           <input id={scoreId} type="number" className="vtt-input w-full min-w-0"
             value={initScore} onChange={(e) => setInitScore(e.target.value)} onKeyDown={onEnterKey(submitInit)} />
         </div>
