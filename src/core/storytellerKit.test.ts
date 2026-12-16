@@ -279,6 +279,97 @@ describe('Track 2 Storyteller Kit Core', () => {
     expect(await lsStore.list()).toHaveLength(0);
   });
 
+  it('validates multi-system NPC stats, sanitizes template overrides, bridges VTT ac/sp, and persists systemStats', async () => {
+    for (const sys of ['wod-v5', 'wod-v20', 'generic'] as const) {
+      const npc = createNpcFromTemplate('vampire_neonate', {
+        systemId: sys,
+        healthMax: sys === 'generic' ? 40 : 8,
+      });
+      expect(validateStorytellerNpc(npc)).toEqual({ valid: true, errors: [] });
+    }
+
+    const dnd = createNpcFromTemplate('mortal_security', {
+      id: 'npc_dnd_1',
+      name: 'Hobgoblin Captain',
+      systemId: 'dnd5e',
+      healthMax: 52,
+      systemStats: { dnd5e: { ac: 18, cr: '3', initBonus: 2, attackBonus: 5, damageFormula: '1d8+3' } },
+    });
+    expect(validateStorytellerNpc(dnd)).toEqual({ valid: true, errors: [] });
+    const dndDmg = applyNpcHealthDamage(dnd, 'superficial', 12);
+    const dndToken = npcToVttToken(dndDmg, { x: 10, y: 20 });
+    expect(dndToken).toMatchObject({ hpMax: 52, hpCurrent: 40, ac: 18, isHidden: true });
+    expect('sp' in dndToken).toBe(false);
+    expect(validateVttToken(dndToken).valid).toBe(true);
+
+    const cp = createNpcFromTemplate('mortal_security', {
+      id: 'npc_cp_1',
+      name: 'Maelstrom Solo',
+      systemId: 'cyberpunk',
+      healthMax: 35,
+      systemStats: { cyberpunk: { ref: 7, sp: 11, combatBase: 14, damageFormula: '3d6' } },
+    });
+    expect(validateStorytellerNpc(cp)).toEqual({ valid: true, errors: [] });
+    const cpToken = npcToVttToken(cp, { x: 0, y: 0 });
+    expect(cpToken).toMatchObject({ hpMax: 35, hpCurrent: 35, sp: 11, isHidden: true });
+    expect('ac' in cpToken).toBe(false);
+    expect(validateVttToken(cpToken).valid).toBe(true);
+
+    const genToken = npcToVttToken(
+      createNpcFromTemplate('mortal_security', { systemId: 'generic', healthMax: 40 }),
+      { x: 0, y: 0 },
+    );
+    expect(genToken.hpMax).toBe(40);
+    expect('ac' in genToken).toBe(false);
+    expect('sp' in genToken).toBe(false);
+    expect(validateVttToken(genToken).valid).toBe(true);
+
+    // createNpcFromTemplate sanitizes out-of-range systemStats and strips unknown keys
+    const sanitized = createNpcFromTemplate('mortal_security', {
+      systemId: 'dnd5e',
+      healthMax: 500,
+      systemStats: {
+        dnd5e: { ac: 99, cr: '  1/2  ', initBonus: -50, attackBonus: 99, damageFormula: '0d6', extra: 1 } as never,
+      },
+    });
+    expect(sanitized.systemStats?.dnd5e).toEqual({ ac: 30, cr: '1/2', initBonus: -10, attackBonus: 20 });
+    expect(validateStorytellerNpc(sanitized)).toEqual({ valid: true, errors: [] });
+
+    const invalidCases: unknown[] = [
+      { ...dnd, systemStats: { dnd5e: { cr: '1' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 31 } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, cr: '   ' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, cr: '123456789' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '1d6 + 2' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '0d6' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '1d0' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '1d1' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '101d6' } } },
+      { ...dnd, systemStats: { dnd5e: { ac: 15, damageFormula: '1d1001' } } },
+      { ...cp, systemStats: { cyberpunk: { sp: 31 } } },
+      { ...cp, systemStats: { cyberpunk: { ref: 11 } } },
+      { ...cp, systemStats: { cyberpunk: { combatBase: 26 } } },
+      { ...cp, systemStats: { extra: 1 } },
+      JSON.parse(JSON.stringify(dnd).replace('"ac":18', '"ac":18,"__proto__":{"polluted":true}')),
+      JSON.parse(JSON.stringify(dnd).replace('"ac":18', '"ac":18,"constructor":{"polluted":true}')),
+      JSON.parse(JSON.stringify(cp).replace('"sp":11', '"sp":11,"prototype":{"polluted":true}')),
+    ];
+    for (const bad of invalidCases) {
+      expect(validateStorytellerNpc(bad).valid).toBe(false);
+    }
+
+    const idbStore = createStorytellerNpcStore({ idbFactory: new IDBFactory(), storage: null });
+    expect(await idbStore.save(dnd)).toBe(true);
+    expect(await idbStore.save(cp)).toBe(true);
+    const idbList = await idbStore.list();
+    expect(idbList.find((x) => x.id === 'npc_dnd_1')?.systemStats).toEqual(dnd.systemStats);
+    expect(idbList.find((x) => x.id === 'npc_cp_1')?.systemStats).toEqual(cp.systemStats);
+
+    const lsStore = createStorytellerNpcStore({ idbFactory: null, storage: new MemoryStorage() });
+    expect(await lsStore.save(dnd)).toBe(true);
+    expect((await lsStore.list())[0]?.systemStats).toEqual(dnd.systemStats);
+  });
+
   it('fuzzes validateStorytellerNpc and validateSheetPayload with poolMacros via fast-check', () => {
     const nonBlankStr = (min: number, max: number) =>
       fc.string({ minLength: min, maxLength: max }).filter((s) => s.trim().length >= min);

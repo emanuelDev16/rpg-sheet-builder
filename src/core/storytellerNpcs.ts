@@ -1,3 +1,4 @@
+import { MAX_DICE_COUNT, MAX_DICE_SIDES } from './formula.ts';
 import { nowIsoUtc, SYSTEM_OPTIONS, type SystemId } from './sheetTypes.ts';
 import { findDangerousKeyPath, isValidIsoDateTime } from './sheetValidation.ts';
 import type { VttToken } from './vtt/types.ts';
@@ -52,16 +53,34 @@ const ALLOWED_NPC_KEYS = new Set<string>([
 const ALLOWED_STATS_KEYS = new Set(['dnd5e', 'cyberpunk']);
 const ALLOWED_DND5E_KEYS = new Set(['ac', 'cr', 'initBonus', 'attackBonus', 'damageFormula']);
 const ALLOWED_CP_KEYS = new Set(['ref', 'sp', 'combatBase', 'damageFormula']);
-const DAMAGE_FORMULA_RE = /^\d+d\d+([+-]\d+)?$/;
+const DAMAGE_FORMULA_RE = /^(\d+)d(\d+)(?:[+-]\d+)?$/;
 const DND5E_INT_BOUNDS = [['ac', 1, 30, true], ['initBonus', -10, 20, false], ['attackBonus', -5, 20, false]] as const;
 const CP_INT_BOUNDS = [['ref', 1, 10, false], ['sp', 0, 30, false], ['combatBase', 1, 25, false]] as const;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
-const maxHealthForSystem = (sys?: string): number => (sys === 'wod' || sys === 'wod-v5' || sys === 'wod-v20' ? 20 : 999);
+export const maxHealthForSystem = (sys?: string): number => (sys === 'wod' || sys === 'wod-v5' || sys === 'wod-v20' ? 20 : 999);
 const clampInt = (v: number, min: number, max: number): number => (Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : min);
 const makeNpcId = (): string => (typeof globalThis.crypto?.randomUUID === 'function' ? `npc_${globalThis.crypto.randomUUID()}` : `npc_${Date.now()}_${Math.floor(Math.random() * 1e6)}`);
-const cloneSystemStats = (stats?: StorytellerNpcSystemStats): StorytellerNpcSystemStats | undefined =>
-  stats ? { ...(stats.dnd5e ? { dnd5e: { ...stats.dnd5e } } : {}), ...(stats.cyberpunk ? { cyberpunk: { ...stats.cyberpunk } } : {}) } : undefined;
+const isValidDamageFormula = (val: unknown): val is string => {
+  if (typeof val !== 'string' || val.length > 24) return false;
+  const m = DAMAGE_FORMULA_RE.exec(val);
+  return Boolean(m && Number(m[1]) >= 1 && Number(m[1]) <= MAX_DICE_COUNT && Number(m[2]) >= 2 && Number(m[2]) <= MAX_DICE_SIDES);
+};
+function sanitizeSub<T>(raw: unknown, bounds: readonly (readonly [string, number, number, boolean])[], defaultAc?: number): T | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [k, min, max] of bounds) if (typeof raw[k] === 'number' && Number.isFinite(raw[k])) out[k] = clampInt(raw[k], min, max);
+  if (defaultAc !== undefined && out.ac === undefined) out.ac = defaultAc;
+  if (defaultAc !== undefined && typeof raw.cr === 'string' && raw.cr.trim()) out.cr = raw.cr.trim().slice(0, 8);
+  if (isValidDamageFormula(raw.damageFormula)) out.damageFormula = raw.damageFormula;
+  return out as T;
+}
+function sanitizeSystemStats(stats?: StorytellerNpcSystemStats): StorytellerNpcSystemStats | undefined {
+  if (!isPlainObject(stats)) return undefined;
+  const dnd5e = sanitizeSub<StorytellerNpcDnd5eStats>(stats.dnd5e, DND5E_INT_BOUNDS, 10);
+  const cyberpunk = sanitizeSub<StorytellerNpcCyberpunkStats>(stats.cyberpunk, CP_INT_BOUNDS);
+  return dnd5e || cyberpunk ? { ...(dnd5e ? { dnd5e } : {}), ...(cyberpunk ? { cyberpunk } : {}) } : undefined;
+}
 
 export function createNpcFromTemplate(archetype: StorytellerNpcTemplateKey, overrides: Partial<Omit<StorytellerNpc, 'archetype'>> = {}): StorytellerNpc {
   const tpl = STORYTELLER_NPC_TEMPLATES.find((t) => t.archetype === archetype) ?? STORYTELLER_NPC_TEMPLATES[0];
@@ -69,7 +88,7 @@ export function createNpcFromTemplate(archetype: StorytellerNpcTemplateKey, over
   const healthMax = clampInt(overrides.healthMax ?? tpl.healthMax, 1, maxHealthForSystem(systemId));
   const healthAggravated = clampInt(overrides.healthAggravated ?? 0, 0, healthMax);
   const willpowerMax = clampInt(overrides.willpowerMax ?? tpl.willpowerMax, 1, 15);
-  const systemStats = cloneSystemStats(overrides.systemStats ?? tpl.systemStats);
+  const systemStats = sanitizeSystemStats(overrides.systemStats ?? tpl.systemStats);
   return {
     id: typeof overrides.id === 'string' && overrides.id.trim() ? overrides.id.trim().slice(0, 64) : makeNpcId(),
     name: typeof overrides.name === 'string' && overrides.name.trim() ? overrides.name.trim().slice(0, 80) : tpl.labelKey,
@@ -112,9 +131,7 @@ function validateSubStats(
     else if (required) errors.push(`${prefix}.${field} is required.`);
   }
   if (hasCr && raw.cr !== undefined) checkTrimStr(raw.cr, `${prefix}.cr`, 1, 8, errors);
-  if (raw.damageFormula !== undefined && (typeof raw.damageFormula !== 'string' || raw.damageFormula.length > 24 || !DAMAGE_FORMULA_RE.test(raw.damageFormula))) {
-    errors.push(`${prefix}.damageFormula invalid.`);
-  }
+  if (raw.damageFormula !== undefined && !isValidDamageFormula(raw.damageFormula)) errors.push(`${prefix}.damageFormula invalid.`);
 }
 
 export function validateStorytellerNpc(raw: unknown): StorytellerNpcValidationResult {
@@ -127,9 +144,9 @@ export function validateStorytellerNpc(raw: unknown): StorytellerNpcValidationRe
   checkTrimStr(raw.name, 'name', 1, 80, errors);
   if (typeof raw.archetype !== 'string' || !ALLOWED_ARCHETYPES.has(raw.archetype)) errors.push('Invalid archetype.');
   if (typeof raw.systemId !== 'string' || !ALLOWED_SYSTEM_IDS.has(raw.systemId)) errors.push('Invalid systemId.');
-  checkBoundInt(raw.physicalPool, 'physicalPool', 1, 15, errors);
-  checkBoundInt(raw.socialPool, 'socialPool', 1, 15, errors);
-  checkBoundInt(raw.mentalPool, 'mentalPool', 1, 15, errors);
+  for (const [k, min, max] of [['physicalPool', 1, 15], ['socialPool', 1, 15], ['mentalPool', 1, 15], ['difficulty', 1, 10]] as const) {
+    checkBoundInt(raw[k], k, min, max, errors);
+  }
   const hLim = maxHealthForSystem(typeof raw.systemId === 'string' ? raw.systemId : 'wod');
   checkBoundInt(raw.healthMax, 'healthMax', 1, hLim, errors);
   const hMax = typeof raw.healthMax === 'number' && Number.isInteger(raw.healthMax) ? clampInt(raw.healthMax, 1, hLim) : hLim;
@@ -139,7 +156,6 @@ export function validateStorytellerNpc(raw: unknown): StorytellerNpcValidationRe
   checkBoundInt(raw.willpowerMax, 'willpowerMax', 1, 15, errors);
   const wMax = typeof raw.willpowerMax === 'number' && Number.isInteger(raw.willpowerMax) ? clampInt(raw.willpowerMax, 1, 15) : 15;
   checkBoundInt(raw.willpowerSuperficial, 'willpowerSuperficial', 0, wMax, errors);
-  checkBoundInt(raw.difficulty, 'difficulty', 1, 10, errors);
   if (!Array.isArray(raw.powers) || raw.powers.length > STORYTELLER_NPC_MAX_POWERS) errors.push('powers invalid.');
   else raw.powers.forEach((p, idx) => checkTrimStr(p, `powers[${idx}]`, 1, 80, errors));
   if (typeof raw.notes !== 'string' || raw.notes.length > STORYTELLER_NPC_MAX_NOTES) errors.push('notes exceeds max length.');
@@ -183,32 +199,19 @@ export function adjustNpcWillpower(npc: StorytellerNpc, delta: number): Storytel
   return { ...npc, willpowerSuperficial: clampInt(npc.willpowerSuperficial + steps, 0, max), updatedAt: nowIsoUtc() };
 }
 
-export function npcToVttToken(
-  npc: StorytellerNpc,
-  coords: { x: number; y: number },
-  opts: { tokenId?: string; color?: string; sizeCells?: number; isHidden?: boolean } = {},
-): VttToken {
+export function npcToVttToken(npc: StorytellerNpc, coords: { x: number; y: number }, opts: { tokenId?: string; color?: string; sizeCells?: number; isHidden?: boolean } = {}): VttToken {
   const clampCoord = (v: number) => (Number.isFinite(v) ? Math.max(-1e9, Math.min(1e9, v)) : 0);
   const label = npc.name.trim().split(/\s+/).map((w) => w[0] ?? '').join('').toUpperCase().slice(0, 4) || 'NPC';
   const hpMax = clampInt(npc.healthMax, 1, maxHealthForSystem(npc.systemId));
-  const agg = clampInt(npc.healthAggravated, 0, hpMax);
-  const sup = clampInt(npc.healthSuperficial, 0, hpMax - agg);
-  const ac = npc.systemId === 'dnd5e' && typeof npc.systemStats?.dnd5e?.ac === 'number' && Number.isFinite(npc.systemStats.dnd5e.ac)
-    ? clampInt(npc.systemStats.dnd5e.ac, 1, 30) : undefined;
-  const sp = npc.systemId === 'cyberpunk' && typeof npc.systemStats?.cyberpunk?.sp === 'number' && Number.isFinite(npc.systemStats.cyberpunk.sp)
-    ? clampInt(npc.systemStats.cyberpunk.sp, 0, 30) : undefined;
+  const agg = clampInt(npc.healthAggravated, 0, hpMax), sup = clampInt(npc.healthSuperficial, 0, hpMax - agg);
+  const ac = npc.systemId === 'dnd5e' && typeof npc.systemStats?.dnd5e?.ac === 'number' && Number.isFinite(npc.systemStats.dnd5e.ac) ? clampInt(npc.systemStats.dnd5e.ac, 1, 30) : undefined;
+  const sp = npc.systemId === 'cyberpunk' && typeof npc.systemStats?.cyberpunk?.sp === 'number' && Number.isFinite(npc.systemStats.cyberpunk.sp) ? clampInt(npc.systemStats.cyberpunk.sp, 0, 30) : undefined;
   return {
     id: typeof opts.tokenId === 'string' && opts.tokenId.trim() ? opts.tokenId.trim().slice(0, 128) : `tok_${npc.id.slice(0, 60)}`,
     name: npc.name.trim().slice(0, 120) || 'NPC',
-    x: clampCoord(coords.x),
-    y: clampCoord(coords.y),
-    sizeCells: clampInt(opts.sizeCells ?? 1, 1, 4),
+    x: clampCoord(coords.x), y: clampCoord(coords.y), sizeCells: clampInt(opts.sizeCells ?? 1, 1, 4),
     color: typeof opts.color === 'string' && opts.color.trim() ? opts.color.trim().slice(0, 32) : '#991b1b',
-    label,
-    hpCurrent: Math.max(0, hpMax - agg - sup),
-    hpMax,
-    ...(ac !== undefined ? { ac } : {}),
-    ...(sp !== undefined ? { sp } : {}),
-    isHidden: opts.isHidden ?? true,
+    label, hpCurrent: Math.max(0, hpMax - agg - sup), hpMax,
+    ...(ac !== undefined ? { ac } : {}), ...(sp !== undefined ? { sp } : {}), isHidden: opts.isHidden ?? true,
   };
 }
