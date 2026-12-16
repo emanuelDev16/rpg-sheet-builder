@@ -3,7 +3,7 @@ import { ChevronDown, Dices, MapPin, Minus, Pencil, Plus, Trash2 } from 'lucide-
 import type { TranslateFn, TranslationKey } from '../../core/i18n';
 import { nowIsoUtc } from '../../core/sheetTypes';
 import {
-  adjustNpcWillpower, applyNpcHealthDamage, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, type StorytellerNpc,
+  adjustNpcWillpower, applyNpcHealthDamage, maxHealthForSystem, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, type StorytellerNpc,
 } from '../../core/storytellerNpcs';
 
 export type NpcPoolKind = 'physical' | 'social' | 'mental';
@@ -34,9 +34,10 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => makeDraft(npc));
+  const maxHpCap = maxHealthForSystem(npc.systemId);
 
   const commitEdit = () => {
-    const healthMax = clamp(draft.healthMax, 1, 20), healthAggravated = Math.min(npc.healthAggravated, healthMax);
+    const healthMax = clamp(draft.healthMax, 1, maxHpCap), healthAggravated = Math.min(npc.healthAggravated, healthMax);
     const willpowerMax = clamp(draft.willpowerMax, 1, 15);
     onUpdate({
       ...npc,
@@ -89,7 +90,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
           <div className="grid grid-cols-3 gap-1.5">
             {EDIT_NUM_FIELDS.map(([key, labelKey, min, max]) => (
               <label key={key} className="gm-npc-field-label">{t(labelKey)}
-                <input type="number" min={min} max={max} value={draft[key]} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, [key]: Number(e.target.value) }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" /></label>
+                <input type="number" min={min} max={key === 'healthMax' ? maxHpCap : max} value={draft[key]} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, [key]: Number(e.target.value) }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" /></label>
             ))}
           </div>
           <label className="gm-npc-field-label">{t('storyteller.npc.fieldPowers')}
@@ -114,11 +115,15 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
           <div className="gm-npc-track flex flex-col gap-2 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono-tech text-[11px] font-bold uppercase text-[var(--ink-primary)]">{t('storyteller.npc.healthLabel')}</span>
-              <div className="flex items-center gap-1" aria-hidden="true">
-                {Array.from({ length: npc.healthMax }, (_, i) => (
-                  <span key={i} className={`gm-npc-pip ${i < npc.healthAggravated ? 'gm-npc-pip--agg' : i < npc.healthAggravated + npc.healthSuperficial ? 'gm-npc-pip--sup' : 'gm-npc-pip--ok'}`} />
-                ))}
-              </div>
+              {npc.healthMax > 20 ? (
+                <span data-testid={`npc-hp-val-${npc.id}`} className="font-mono-tech text-xs font-bold tabular-nums">{Math.max(0, npc.healthMax - npc.healthAggravated - npc.healthSuperficial)}/{npc.healthMax}</span>
+              ) : (
+                <div className="flex items-center gap-1" aria-hidden="true">
+                  {Array.from({ length: npc.healthMax }, (_, i) => (
+                    <span key={i} className={`gm-npc-pip ${i < npc.healthAggravated ? 'gm-npc-pip--agg' : i < npc.healthAggravated + npc.healthSuperficial ? 'gm-npc-pip--sup' : 'gm-npc-pip--ok'}`} />
+                  ))}
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1">

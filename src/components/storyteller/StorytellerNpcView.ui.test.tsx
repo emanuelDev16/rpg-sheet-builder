@@ -3,7 +3,7 @@ import '../../test/setupJsdom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../core/i18n';
-import type { StorytellerNpc } from '../../core/storytellerNpcs';
+import { createNpcFromTemplate, type StorytellerNpc } from '../../core/storytellerNpcs';
 import type { StorytellerNpcStore } from '../../core/storytellerNpcStore';
 import type { NpcPoolKind } from './NpcStatblockCard';
 import { StorytellerNpcView } from './StorytellerNpcView';
@@ -197,5 +197,39 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('gm-npc-count').textContent).toBe('0 NPC(S)');
     });
+  });
+
+  it('preserves multi-system healthMax above 20 on inline edit and renders numeric HP readout', async () => {
+    const dndNpc = createNpcFromTemplate('mortal_security', {
+      id: 'npc_dnd_ui',
+      name: 'Orc War Chief',
+      systemId: 'dnd5e',
+      healthMax: 52,
+      systemStats: { dnd5e: { ac: 16, cr: '4', initBonus: 1, attackBonus: 6, damageFormula: '1d12+4' } },
+    });
+    const store = makeMemoryStore([dndNpc]);
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    const hpReadout = await screen.findByTestId('npc-hp-val-npc_dnd_ui');
+    expect(hpReadout.textContent).toBe('52/52');
+
+    fireEvent.click(screen.getByTestId('npc-edit-npc_dnd_ui'));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Orc Commander' } });
+    fireEvent.click(screen.getByTestId('npc-save-npc_dnd_ui'));
+
+    await waitFor(async () => {
+      const saved = (await store.list()).find((n) => n.id === 'npc_dnd_ui');
+      expect(saved?.name).toBe('Orc Commander');
+      expect(saved?.healthMax).toBe(52);
+    });
+    expect(screen.getByTestId('npc-hp-val-npc_dnd_ui').textContent).toBe('52/52');
   });
 });
