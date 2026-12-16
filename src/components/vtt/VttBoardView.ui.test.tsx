@@ -583,4 +583,102 @@ describe('VttBoardView UI (JSDOM)', () => {
     expect(screen.getByTestId('vtt-scene-rules-readonly')).toBeTruthy();
     expect(screen.queryByTestId('vtt-scene-system-select')).toBeNull();
   });
+
+  it('switches between D&D 5e 5-10-5 metric and Cyberpunk 2m metric with DV range band on ruler', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    const sysSelect = screen.getByTestId('vtt-scene-system-select') as HTMLSelectElement;
+    const metricSelect = screen.getByTestId('vtt-scene-metric-select') as HTMLSelectElement;
+    const unitSelect = screen.getByTestId('vtt-scene-unit-select') as HTMLSelectElement;
+
+    fireEvent.change(sysSelect, { target: { value: 'dnd5e' } });
+    fireEvent.change(metricSelect, { target: { value: 'alternating-5-10-5' } });
+    fireEvent.keyDown(window, { key: 'r' });
+    fireEvent.click(screen.getByTestId('vtt-ruler-snap-free'));
+
+    const canvas = screen.getByTestId('vtt-canvas');
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 128, clientY: 128 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('15 ft (3.0 cells)');
+    expect(screen.queryByTestId('vtt-ruler-range-band')).toBeNull();
+    fireEvent.pointerUp(canvas, { clientX: 128, clientY: 128, button: 0 });
+
+    fireEvent.change(sysSelect, { target: { value: 'cyberpunk' } });
+    expect(metricSelect.value).toBe('euclidean');
+    expect(unitSelect.value).toBe('m');
+
+    fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, button: 0 });
+    fireEvent.pointerMove(canvas, { clientX: 256, clientY: 0 });
+    expect(screen.getByTestId('vtt-ruler-readout').textContent).toContain('8 m (4.0 cells)');
+    expect(screen.getByTestId('vtt-ruler-range-band').textContent).toContain('7–12m');
+    fireEvent.pointerUp(canvas, { clientX: 256, clientY: 0, button: 0 });
+  });
+
+  it('filters conditions by scene system while keeping active legacy conditions visible and removable', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+
+    const sysSelect = screen.getByTestId('vtt-scene-system-select') as HTMLSelectElement;
+    fireEvent.change(sysSelect, { target: { value: 'dnd5e' } });
+    const concBtn = screen.getByTestId('vtt-cond-btn-concentrating');
+    expect(concBtn).toBeTruthy();
+    expect(screen.queryByTestId('vtt-cond-btn-frenzy')).toBeNull();
+    expect(screen.queryByTestId('vtt-cond-btn-seriously_wounded')).toBeNull();
+
+    fireEvent.click(concBtn);
+    expect(concBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('1/8');
+
+    fireEvent.change(sysSelect, { target: { value: 'cyberpunk' } });
+    expect(screen.getByTestId('vtt-cond-btn-seriously_wounded')).toBeTruthy();
+    expect(screen.queryByTestId('vtt-cond-btn-charmed')).toBeNull();
+
+    const legacyBtn = screen.getByTestId('vtt-cond-btn-concentrating');
+    expect(legacyBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(legacyBtn.getAttribute('data-legacy-scope')).toBe('true');
+    fireEvent.click(legacyBtn);
+    expect(screen.getByTestId('vtt-cond-counter').textContent).toContain('0/8');
+    expect(screen.queryByTestId('vtt-cond-btn-concentrating')).toBeNull();
+  });
+
+  it('supports contextual quick initiative across dnd5e, cyberpunk, wod-v20, and wod-v5 narrative notice', () => {
+    render(<VttBoardView activeSheet={makeSheet()} theme="light" t={t} onBackToSheet={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('vtt-spawn-sheet-btn'));
+
+    const sysSelect = screen.getByTestId('vtt-scene-system-select') as HTMLSelectElement;
+    const rngSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+
+    fireEvent.change(sysSelect, { target: { value: 'dnd5e' } });
+    fireEvent.change(screen.getByLabelText('Mod (DEX)'), { target: { value: '3' } });
+    fireEvent.click(screen.getByTestId('vtt-init-roll-btn'));
+    expect(screen.getByTestId('vtt-init-roll-result').textContent).toContain('1d20 (20) + 3 = 23');
+    expect(screen.getByTestId('vtt-init-row-0').textContent).toContain('23 · Elena');
+
+    fireEvent.change(sysSelect, { target: { value: 'cyberpunk' } });
+    expect(screen.getByTestId('vtt-init-rule-hint').textContent).toContain('no crit/fumble explosion');
+    fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'Solo' } });
+    fireEvent.change(screen.getByLabelText('REF Stat'), { target: { value: '8' } });
+    fireEvent.click(screen.getByTestId('vtt-init-roll-btn'));
+    expect(screen.getByTestId('vtt-init-roll-result').textContent).toContain('1d10 (10) + 8 = 18');
+    expect(screen.getByTestId('vtt-init-row-1').textContent).toContain('18 · Solo');
+
+    rngSpy.mockReturnValue(0.4);
+    fireEvent.change(sysSelect, { target: { value: 'wod-v20' } });
+    fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'Brujah' } });
+    fireEvent.change(screen.getByLabelText('Base (DEX+WITS)'), { target: { value: '6' } });
+    fireEvent.click(screen.getByTestId('vtt-init-roll-btn'));
+    expect(screen.getByTestId('vtt-init-roll-result').textContent).toContain('1d10 (5) + 6 = 11');
+    expect(screen.getByTestId('vtt-init-row-2').textContent).toContain('11 · Brujah');
+
+    fireEvent.change(sysSelect, { target: { value: 'wod-v5' } });
+    expect(screen.getByTestId('vtt-init-v5-notice').textContent).toContain('Narrative / Simultaneous Order (V5)');
+    expect(screen.queryByTestId('vtt-init-roll-btn')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Actor'), { target: { value: 'Toreador' } });
+    fireEvent.change(screen.getByLabelText('Initiative'), { target: { value: '25' } });
+    fireEvent.click(screen.getByTestId('vtt-init-add-btn'));
+    expect(screen.getByTestId('vtt-init-row-0').textContent).toContain('25 · Toreador');
+
+    fireEvent.click(screen.getByTestId('vtt-next-turn-btn'));
+    expect(screen.getByTestId('vtt-init-row-2').getAttribute('data-active')).toBe('true');
+  });
 });
