@@ -1,11 +1,41 @@
 import { MAX_DICE_COUNT, MAX_DICE_SIDES } from './formula.ts';
 import { nowIsoUtc, SYSTEM_OPTIONS, type SystemId } from './sheetTypes.ts';
 import { findDangerousKeyPath, isValidIsoDateTime } from './sheetValidation.ts';
+import { getNpcArchetypesBySystem, STORYTELLER_NPC_TEMPLATES } from './storytellerNpcArchetypes.ts';
+import {
+  applyNpcHealthDamage,
+  applyNpcSimpleHpDelta,
+  resolveNpcQuickRoll,
+  type NpcQuickRollKind,
+  type NpcQuickRollResult,
+} from './storytellerNpcRolls.ts';
 import type { VttToken } from './vtt/types.ts';
 import { VTT_SCENE_SYSTEM_IDS, type VttSceneSystemId } from './vtt/vttSystemRules.ts';
 
+export {
+  STORYTELLER_NPC_TEMPLATES,
+  getNpcArchetypesBySystem,
+  applyNpcHealthDamage,
+  applyNpcSimpleHpDelta,
+  resolveNpcQuickRoll,
+  type NpcQuickRollKind,
+  type NpcQuickRollResult,
+};
+
 export type StorytellerNpcArchetype =
-  | 'mortal_security' | 'ghoul_retainer' | 'vampire_neonate' | 'inquisition_hunter' | 'custom';
+  | 'mortal_security'
+  | 'ghoul_retainer'
+  | 'vampire_neonate'
+  | 'inquisition_hunter'
+  | 'dnd_guard'
+  | 'dnd_skeleton'
+  | 'dnd_acolyte'
+  | 'cp_boosterganger'
+  | 'cp_corp_sec'
+  | 'cp_netrunner'
+  | 'v20_bruiser'
+  | 'v20_neonate'
+  | 'custom';
 export type StorytellerNpcTemplateKey = Exclude<StorytellerNpcArchetype, 'custom'>;
 export type StorytellerNpcSystemId = VttSceneSystemId | SystemId;
 
@@ -36,14 +66,7 @@ export interface StorytellerNpcValidationResult { valid: boolean; errors: string
 export const STORYTELLER_NPC_MAX_POWERS = 10;
 export const STORYTELLER_NPC_MAX_NOTES = 500;
 
-export const STORYTELLER_NPC_TEMPLATES: readonly StorytellerNpcTemplate[] = [
-  { archetype: 'mortal_security', labelKey: 'storyteller.npc.archetype.mortal_security', systemId: 'wod', physicalPool: 5, socialPool: 3, mentalPool: 4, healthMax: 5, willpowerMax: 4, difficulty: 3, powers: ['Firearms', 'Alertness'] },
-  { archetype: 'ghoul_retainer', labelKey: 'storyteller.npc.archetype.ghoul_retainer', systemId: 'wod', physicalPool: 6, socialPool: 4, mentalPool: 4, healthMax: 6, willpowerMax: 5, difficulty: 4, powers: ['Potence 1', 'Blood Bond'] },
-  { archetype: 'vampire_neonate', labelKey: 'storyteller.npc.archetype.vampire_neonate', systemId: 'wod', physicalPool: 7, socialPool: 6, mentalPool: 5, healthMax: 7, willpowerMax: 6, difficulty: 4, powers: ['Celerity 2', 'Dominate 1', 'Blood Surge'] },
-  { archetype: 'inquisition_hunter', labelKey: 'storyteller.npc.archetype.inquisition_hunter', systemId: 'wod', physicalPool: 6, socialPool: 5, mentalPool: 7, healthMax: 7, willpowerMax: 7, difficulty: 5, powers: ['Tactical Sweep', 'Thermal Optics', 'Incendiary Rounds'] },
-];
-
-const ALLOWED_ARCHETYPES = new Set<string>(['mortal_security', 'ghoul_retainer', 'vampire_neonate', 'inquisition_hunter', 'custom']);
+const ALLOWED_ARCHETYPES = new Set<string>([...STORYTELLER_NPC_TEMPLATES.map((t) => t.archetype), 'custom']);
 const ALLOWED_SYSTEM_IDS = new Set<string>([...VTT_SCENE_SYSTEM_IDS, ...SYSTEM_OPTIONS.map((opt) => opt.id)]);
 const ALLOWED_NPC_KEYS = new Set<string>([
   'id', 'name', 'archetype', 'systemId', 'physicalPool', 'socialPool', 'mentalPool',
@@ -169,27 +192,6 @@ export function validateStorytellerNpc(raw: unknown): StorytellerNpcValidationRe
   }
   if (typeof raw.updatedAt !== 'string' || !isValidIsoDateTime(raw.updatedAt)) errors.push('Invalid updatedAt.');
   return { valid: errors.length === 0, errors };
-}
-
-export function applyNpcHealthDamage(npc: StorytellerNpc, kind: 'superficial' | 'aggravated', delta: number): StorytellerNpc {
-  const max = clampInt(npc.healthMax, 1, maxHealthForSystem(npc.systemId));
-  const steps = Number.isFinite(delta) ? Math.max(-max, Math.min(max * 2, Math.round(delta))) : 0;
-  if (steps === 0) return npc;
-  let nextAgg = clampInt(npc.healthAggravated, 0, max);
-  let nextSup = clampInt(npc.healthSuperficial, 0, max - nextAgg);
-  if (steps > 0) {
-    for (let i = 0; i < steps; i += 1) {
-      if (kind === 'superficial') {
-        if (nextAgg + nextSup < max) nextSup += 1;
-        else if (nextSup > 0) { nextSup -= 1; nextAgg = Math.min(max, nextAgg + 1); }
-      } else if (nextAgg < max) { nextAgg += 1; nextSup = Math.min(nextSup, max - nextAgg); }
-    }
-  } else {
-    const heal = Math.abs(steps);
-    if (kind === 'superficial') nextSup = Math.max(0, nextSup - heal);
-    else nextAgg = Math.max(0, nextAgg - heal);
-  }
-  return { ...npc, healthSuperficial: nextSup, healthAggravated: nextAgg, updatedAt: nowIsoUtc() };
 }
 
 export function adjustNpcWillpower(npc: StorytellerNpc, delta: number): StorytellerNpc {
