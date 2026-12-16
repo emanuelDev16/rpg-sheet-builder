@@ -4,7 +4,7 @@ import { clampGridSize, snapWorldToGrid, VTT_DEFAULT_GRID_SIZE, VTT_MAX_GRID_SIZ
 import { cloneFogOfWar, validateFogOfWar } from './fogOfWar.ts';
 import { isValidTokenConditionId, VTT_MAX_TOKEN_CONDITIONS } from './tokenConditions.ts';
 import type { VttInitiativeEntry, VttScene, VttToken, VttTokenConditionId, VttValidationResult } from './types.ts';
-import { isValidVttDistanceMetric } from './vttSystemRules.ts';
+import { isValidVttDistanceMetric, isValidVttSceneSystemId } from './vttSystemRules.ts';
 
 export const VTT_MAX_TOKENS = 100, VTT_MAX_INITIATIVE = 50, VTT_MAX_COORD = 1e9;
 export const VTT_MAX_HTTPS_URL_LENGTH = 2048, VTT_MAX_DATA_URL_LENGTH = 512_000, VTT_MAX_SCENE_DIMENSION = 100_000;
@@ -78,6 +78,8 @@ export function validateVttToken(raw: unknown): VttValidationResult {
   if (r.ownerUserId !== undefined && !isNonEmptyStr(r.ownerUserId, 128)) errors.push('Token ownerUserId is invalid.');
   if (r.hpCurrent !== undefined && !isFiniteNum(r.hpCurrent)) errors.push('Token hpCurrent must be finite.');
   if (r.hpMax !== undefined && (!isFiniteNum(r.hpMax) || r.hpMax < 0)) errors.push('Token hpMax is invalid.');
+  if (r.ac !== undefined && (!isFiniteNum(r.ac) || r.ac < 0 || r.ac > 999)) errors.push('Token ac is invalid.');
+  if (r.sp !== undefined && (!isFiniteNum(r.sp) || r.sp < 0 || r.sp > 999)) errors.push('Token sp is invalid.');
   if (r.conditions !== undefined) {
     if (!Array.isArray(r.conditions)) errors.push('Token conditions must be an array.');
     else if (r.conditions.length > VTT_MAX_TOKEN_CONDITIONS) errors.push(`Token exceeds max ${VTT_MAX_TOKEN_CONDITIONS} conditions.`);
@@ -116,6 +118,7 @@ export function validateVttScene(raw: unknown): VttValidationResult {
   if (typeof r.gridVisible !== 'boolean') errors.push('Scene gridVisible must be boolean.');
   if (!isPosBound(r.unitsPerCell, 10_000)) errors.push('Scene unitsPerCell is invalid.');
   if (!isNonEmptyStr(r.unitLabel, 16)) errors.push('Scene unitLabel is invalid.');
+  if (r.systemId !== undefined && !isValidVttSceneSystemId(r.systemId)) errors.push('Scene systemId is invalid.');
   if (r.distanceMetric !== undefined && !isValidVttDistanceMetric(r.distanceMetric)) errors.push('Scene distanceMetric is invalid.');
   if (!isPosBound(r.width, VTT_MAX_SCENE_DIMENSION)) errors.push('Scene width is invalid.');
   if (!isPosBound(r.height, VTT_MAX_SCENE_DIMENSION)) errors.push('Scene height is invalid.');
@@ -137,6 +140,7 @@ const DEFAULT_SCENE: VttScene = {
 };
 
 function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
+  const systemId = isValidVttSceneSystemId(src?.systemId) ? src.systemId : base.systemId;
   const distanceMetric = isValidVttDistanceMetric(src?.distanceMetric) ? src.distanceMetric : base.distanceMetric;
   return {
     ...base,
@@ -146,6 +150,7 @@ function mergeSceneFields(base: VttScene, src?: Partial<VttScene>): VttScene {
     gridVisible: typeof src?.gridVisible === 'boolean' ? src.gridVisible : base.gridVisible,
     unitsPerCell: isPosBound(src?.unitsPerCell, 10_000) ? src.unitsPerCell : base.unitsPerCell,
     unitLabel: isNonEmptyStr(src?.unitLabel, 16) ? src.unitLabel : base.unitLabel,
+    ...(systemId !== undefined ? { systemId } : {}),
     ...(distanceMetric !== undefined ? { distanceMetric } : {}),
     width: isPosBound(src?.width, VTT_MAX_SCENE_DIMENSION) ? src.width : base.width,
     height: isPosBound(src?.height, VTT_MAX_SCENE_DIMENSION) ? src.height : base.height,

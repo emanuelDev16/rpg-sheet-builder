@@ -1,5 +1,7 @@
 export type VttSystemScope = 'wod' | 'dnd5e' | 'cyberpunk' | 'all';
+export type VttSceneSystemId = 'wod-v20' | 'wod-v5' | 'dnd5e' | 'cyberpunk' | 'generic';
 export type VttDistanceMetric = 'euclidean' | 'chebyshev' | 'alternating-5-10-5';
+export type VttUnitLabel = 'm' | 'ft' | 'sq';
 export type VttInitiativeMode = 'numeric' | 'narrative';
 export type CyberpunkRangeBand = '0-6m' | '7-12m' | '13-25m' | '26-50m' | '51-100m' | '101m+';
 
@@ -11,11 +13,27 @@ export interface VttSystemProfile {
   readonly initiativeMode: VttInitiativeMode;
 }
 
+export const VTT_SCENE_SYSTEM_IDS: readonly VttSceneSystemId[] = Object.freeze([
+  'wod-v20',
+  'wod-v5',
+  'dnd5e',
+  'cyberpunk',
+  'generic',
+]);
+
+export const VTT_UNIT_LABELS: readonly VttUnitLabel[] = Object.freeze(['m', 'ft', 'sq']);
+
 export const VTT_DISTANCE_METRICS: readonly VttDistanceMetric[] = Object.freeze([
   'euclidean',
   'chebyshev',
   'alternating-5-10-5',
 ]);
+
+export function isValidVttSceneSystemId(value: unknown): value is VttSceneSystemId {
+  return typeof value === 'string' && (
+    value === 'wod-v20' || value === 'wod-v5' || value === 'dnd5e' || value === 'cyberpunk' || value === 'generic'
+  );
+}
 
 export function isValidVttDistanceMetric(value: unknown): value is VttDistanceMetric {
   return typeof value === 'string' && (

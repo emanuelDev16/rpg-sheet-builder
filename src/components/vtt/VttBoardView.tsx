@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { TranslateFn } from '../../core/i18n';
 import type { CampaignRole } from '../../core/online/types';
 import { sanitizeUrl } from '../../core/pureHtmlExporter';
-import type { CharacterSheetState } from '../../core/sheetTypes';
+import { evaluateSheet } from '../../core/sheetModel';
+import { detectSystemId, type CharacterSheetState } from '../../core/sheetTypes';
 import { createDefaultCamera, snapWorldToGrid, zoomCameraAtPoint } from '../../core/vtt/camera';
 import { resetFogOfWar, revealAllFog } from '../../core/vtt/fogOfWar';
 import type { VttRulerSnapMode, VttToken } from '../../core/vtt/types';
@@ -46,7 +47,25 @@ function extractSheetHp(sheet: CharacterSheetState): { current?: number; max?: n
   return {};
 }
 
-const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+function extractSheetDefense(sheet: CharacterSheetState): { ac?: number; sp?: number } {
+  const sys = detectSystemId(sheet);
+  const fields = sheet.cards.flatMap((c) => c.fields);
+  if (sys === 'dnd5e') {
+    const ev = evaluateSheet(sheet);
+    const acField = fields.find((f) => f.id === 'f_ac' || f.key.trim().toLowerCase() === 'armor_class' || f.key.trim().toLowerCase() === 'ac');
+    const raw = acField?.kind === 'calculated'
+      ? ev.computedByFieldId[acField.id]?.value
+      : (typeof acField?.value === 'number' ? acField.value : ev.variables.armor_class);
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 999 ? { ac: Math.round(raw) } : {};
+  }
+  if (sys === 'cyberpunk') {
+    const bodySp = sheet.cyberpunkState?.armor?.body?.sp;
+    const spField = fields.find((f) => f.key.trim().toLowerCase() === 'armor_sp' || f.key.trim().toLowerCase() === 'sp');
+    const raw = typeof bodySp === 'number' ? bodySp : (typeof spField?.value === 'number' ? spField.value : undefined);
+    return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 999 ? { sp: Math.round(raw) } : {};
+  }
+  return {};
+}
 
 export const VttBoardView: React.FC<VttBoardViewProps> = ({
   activeSheet, theme, t, onBackToSheet, onFlash, activeCampaignId = null, campaignRole = null,
@@ -110,7 +129,11 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
     [sidebarScene.tokens, selectedTokenId],
   );
 
-  const spawnToken = (name: string, color: string, hpCurrent?: number, hpMax?: number, sheetId?: string) => {
+const makeId = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+  const spawnToken = (
+    name: string, color: string, hpCurrent?: number, hpMax?: number, sheetId?: string, defense?: { ac?: number; sp?: number },
+  ) => {
     const cleanName = name.trim().slice(0, 120) || t('vtt.defaultNpcName');
     const step = (scene.tokens.length % 5) * scene.gridSize;
     const pos = snapWorldToGrid(camera.x + scene.gridSize * 2 + step, camera.y + scene.gridSize * 2, scene.gridSize, 1);
@@ -120,6 +143,8 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
       label: cleanName.slice(0, 2).toUpperCase(), isHidden: false,
       ...(sheetId ? { sheetId } : {}),
       ...(hpMax !== undefined ? { hpCurrent: hpCurrent ?? hpMax, hpMax } : {}),
+      ...(defense?.ac !== undefined ? { ac: defense.ac } : {}),
+      ...(defense?.sp !== undefined ? { sp: defense.sp } : {}),
     };
     addToken(tok);
     setSelectedTokenId(id);
@@ -266,10 +291,10 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           onPing={(x, y) => sendPing(x, y, sheetName)}
         />
         <VttSidebarPanel
-          scene={sidebarScene} sheetName={sheetName} selectedToken={selectedToken} bgError={bgError} t={t}
+          scene={sidebarScene} sheetName={sheetName} selectedToken={selectedToken} bgError={bgError} canManageScene={canManageFog} t={t}
           onSpawnFromSheet={() => {
             const hp = extractSheetHp(activeSheet);
-            spawnToken(sheetName, '#5B0F18', hp.current, hp.max, activeSheet.id);
+            spawnToken(sheetName, '#5B0F18', hp.current, hp.max, activeSheet.id, extractSheetDefense(activeSheet));
             onFlash?.(`${sheetName} → VTT`);
           }}
           onSpawnNpc={(name, hpMax) => spawnToken(name, '#1D4ED8', hpMax, hpMax)}
@@ -286,6 +311,7 @@ export const VttBoardView: React.FC<VttBoardViewProps> = ({
           })}
           onRemoveInitiative={(id) => removeInitiative(id)}
           onNextTurn={() => advanceTurn(1)}
+          onUpdateScene={updateScene}
           onApplyBackgroundUrl={handleApplyBackgroundUrl}
           onUploadBackgroundFile={handleUploadBackgroundFile}
           onClearBackground={() => { bgRequestIdRef.current += 1; setBgError(null); setLocalBgDataUrl(undefined); updateScene({ backgroundUrl: undefined }); }}

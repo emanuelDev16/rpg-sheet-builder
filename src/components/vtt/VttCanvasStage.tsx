@@ -5,7 +5,8 @@ import {
 } from '../../core/vtt/camera';
 import type { VttFogOfWarState, VttFogOp } from '../../core/vtt/fogOfWar';
 import { getTokenConditionDef, isValidTokenConditionId, type VttTokenConditionTone } from '../../core/vtt/tokenConditions';
-import type { VttCamera, VttPingEvent, VttPoint, VttRulerSnapMode, VttScene, VttTokenConditionId } from '../../core/vtt/types';
+import type { VttCamera, VttPingEvent, VttPoint, VttRulerSnapMode, VttScene, VttToken, VttTokenConditionId } from '../../core/vtt/types';
+import { getCyberpunkRangeBand, type CyberpunkRangeBand } from '../../core/vtt/vttSystemRules';
 import type { ThemeMode } from '../../utils/theme';
 
 export function isPointCoveredByFog(fog: VttFogOfWarState | undefined, x: number, y: number): boolean {
@@ -86,6 +87,35 @@ function drawTokenConditionBadges(
     ctx.font = item.glyph.startsWith('+') ? 'bold 9px monospace' : 'bold 10px monospace';
     ctx.fillText(item.glyph, bx, by);
   });
+}
+
+const formatRulerUnits = (units: number, unitsPerCell: number): number =>
+  (Number.isInteger(unitsPerCell) ? Math.round(units) : Math.round(units * 10) / 10);
+
+const toCyberpunkMeters = (totalUnits: number, totalCells: number, unitLabel: string): number =>
+  (unitLabel === 'm' ? totalUnits : unitLabel === 'ft' ? totalUnits * 0.3048 : totalCells * 2);
+
+function resolveTokenDefenseBadge(tok: VttToken, systemId: VttScene['systemId'], t: TranslateFn): string | null {
+  if ((systemId === 'dnd5e' || !systemId || systemId === 'generic') && typeof tok.ac === 'number' && Number.isFinite(tok.ac) && tok.ac >= 0) {
+    return `${t('vtt.badge.ac')} ${Math.round(tok.ac)}`;
+  }
+  if ((systemId === 'cyberpunk' || !systemId || systemId === 'generic') && typeof tok.sp === 'number' && Number.isFinite(tok.sp) && tok.sp >= 0) {
+    return `${t('vtt.badge.sp')} ${Math.round(tok.sp)}`;
+  }
+  return null;
+}
+
+function drawTokenDefenseBadge(ctx: CanvasRenderingContext2D, sc: VttPoint, r: number, text: string, theme: ThemeMode): void {
+  ctx.shadowBlur = 0; ctx.shadowColor = 'transparent';
+  ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const pw = Math.max(26, text.length * 6 + 8), px = sc.x + r * 0.72, py = sc.y - r * 0.72;
+  ctx.fillStyle = theme === 'eink' ? '#FFFFFF' : (theme === 'dark' ? '#1C1916' : '#F8F1E7');
+  ctx.strokeStyle = theme === 'eink' ? '#0B0B0B' : (theme === 'dark' ? '#EDE6DC' : '#0B0B0B');
+  ctx.lineWidth = 1.5;
+  ctx.fillRect(px - pw / 2, py - 8, pw, 16);
+  ctx.strokeRect(px - pw / 2, py - 8, pw, 16);
+  ctx.fillStyle = theme === 'eink' ? '#0B0B0B' : (theme === 'dark' ? '#F4EFE8' : '#0B0B0B');
+  ctx.fillText(text, px, py);
 }
 
 const PALETTES: Record<ThemeMode, {
@@ -232,6 +262,8 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
         }
         ctx.fillStyle = pal.border; ctx.font = 'bold 11px sans-serif'; ctx.fillText(tok.name, sc.x, sc.y + r + 11);
         drawTokenConditionBadges(ctx, sc, r, tok.conditions, theme);
+        const defBadge = resolveTokenDefenseBadge(tok, scene.systemId, t);
+        if (defBadge) drawTokenDefenseBadge(ctx, sc, r, defBadge, theme);
         ctx.restore();
       }
 
@@ -307,12 +339,22 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
           poly.segments.forEach((seg, i) => {
             const a = scPts[i], b = scPts[i + 1];
             const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-            const label = `${Math.round(seg.units)} ${scene.unitLabel}`;
+            const label = `${formatRulerUnits(seg.units, scene.unitsPerCell)} ${scene.unitLabel}`;
             const pw = Math.max(30, label.length * 6.5 + 8);
             ctx.fillStyle = pal.bg; ctx.fillRect(mx - pw / 2, my - 9, pw, 18);
             ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(mx - pw / 2, my - 9, pw, 18);
             ctx.fillStyle = pal.border; ctx.fillText(label, mx, my);
           });
+        }
+        if (scene.systemId === 'cyberpunk' && poly.segments.length > 0) {
+          const ep = scPts[scPts.length - 1];
+          const band = getCyberpunkRangeBand(toCyberpunkMeters(poly.totalUnits, poly.totalCells, scene.unitLabel));
+          const bandLabel = t(`vtt.cyberpunk.band.${band}`);
+          const bw = Math.max(38, bandLabel.length * 6.5 + 10);
+          ctx.font = 'bold 10px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = pal.bg; ctx.fillRect(ep.x - bw / 2, ep.y - 26, bw, 18);
+          ctx.strokeStyle = pal.border; ctx.lineWidth = 1; ctx.strokeRect(ep.x - bw / 2, ep.y - 26, bw, 18);
+          ctx.fillStyle = pal.border; ctx.fillText(bandLabel, ep.x, ep.y - 17);
         }
         ctx.restore();
       }
@@ -348,7 +390,7 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
       }
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [scene, camera, selectedTokenId, theme, ruler, size, bgTick, isGmView, fogMode, fogShape, fogPreview, pings, pingNow]);
+  }, [scene, camera, selectedTokenId, theme, t, ruler, size, bgTick, isGmView, fogMode, fogShape, fogPreview, pings, pingNow]);
 
   useEffect(() => {
     const el = canvasRef.current;
@@ -447,6 +489,9 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
   const rulerMetrics = rulerPoints.length >= 2
     ? measurePolylineDistance(rulerPoints, scene.gridSize, scene.unitsPerCell, scene.distanceMetric)
     : null;
+  const cyberpunkBand: CyberpunkRangeBand | null = rulerMetrics && scene.systemId === 'cyberpunk'
+    ? getCyberpunkRangeBand(toCyberpunkMeters(rulerMetrics.totalUnits, rulerMetrics.totalCells, scene.unitLabel))
+    : null;
   const cursorCls = tool === 'pan' ? 'cursor-grab' : (tool === 'ruler' || tool === 'fog' || tool === 'ping') ? 'cursor-crosshair' : 'cursor-default';
 
   return (
@@ -459,16 +504,22 @@ export const VttCanvasStage: React.FC<VttCanvasStageProps> = ({
         <div role="status" aria-live="polite" data-testid="vtt-ruler-readout" className="vtt-ruler-badge">
           {rulerMetrics.segments.length > 1
             ? t('vtt.ruler.polylineLabel', {
-              totalUnits: Math.round(rulerMetrics.totalUnits),
+              totalUnits: formatRulerUnits(rulerMetrics.totalUnits, scene.unitsPerCell),
               unitLabel: scene.unitLabel,
               totalCells: rulerMetrics.totalCells.toFixed(1),
-              segments: rulerMetrics.segments.map((s) => `${Math.round(s.units)}${scene.unitLabel}`).join(' + '),
+              segments: rulerMetrics.segments.map((s) => `${formatRulerUnits(s.units, scene.unitsPerCell)}${scene.unitLabel}`).join(' + '),
             })
             : t('vtt.rulerLabel', {
-              units: Math.round(rulerMetrics.totalUnits),
+              units: formatRulerUnits(rulerMetrics.totalUnits, scene.unitsPerCell),
               unitLabel: scene.unitLabel,
               cells: rulerMetrics.totalCells.toFixed(1),
             })}
+          {cyberpunkBand && (
+            <span data-testid="vtt-ruler-range-band">
+              {' · '}
+              {t('vtt.cyberpunk.rangeLabel', { band: t(`vtt.cyberpunk.band.${cyberpunkBand}`) })}
+            </span>
+          )}
         </div>
       )}
       {pings.length > 0 && (
