@@ -3845,6 +3845,7 @@ div:has(> [data-testid="home-rules-drawer"]) {
   position: absolute;
   bottom: 12px;
   left: 12px;
+  max-width: calc(100% - 24px);
   padding: 6px 10px;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -3910,6 +3911,11 @@ div:has(> [data-testid="home-rules-drawer"]) {
   color: var(--text-primary);
   border: var(--border-width) solid var(--border-color);
   border-radius: var(--radius-pill);
+}
+
+select.vtt-input option {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
 }
 
 .vtt-btn {
@@ -4138,6 +4144,14 @@ div:has(> [data-testid="home-rules-drawer"]) {
   color: var(--accent-contrast);
 }
 
+.vtt-cond-btn:hover:not([aria-disabled="true"]):not(.vtt-cond-btn--active) {
+  background-color: var(--bg-hover);
+}
+
+.vtt-cond-btn[data-legacy-scope="true"] {
+  border-style: dashed;
+}
+
 .vtt-cond-btn[aria-disabled="true"] {
   opacity: 0.55;
   cursor: not-allowed;
@@ -4186,6 +4200,14 @@ div:has(> [data-testid="home-rules-drawer"]) {
   margin-left: 4px;
 }
 
+@media (max-width: 767px) {
+  .vtt-input,
+  .vtt-scene-rename-input {
+    font-size: 16px;
+    min-height: 36px;
+  }
+}
+
 [data-theme="eink"] .vtt-shell,
 [data-theme="eink"] .vtt-shell *,
 [data-theme="eink"] .vtt-scene-popover,
@@ -4196,6 +4218,7 @@ div:has(> [data-testid="home-rules-drawer"]) {
   background-image: none !important;
   transition: none !important;
   animation: none !important;
+  transform: none !important;
 }
 
 @media (forced-colors: active) {
@@ -4209,7 +4232,9 @@ div:has(> [data-testid="home-rules-drawer"]) {
   .vtt-init-row,
   .vtt-ruler-badge,
   .vtt-scene-popover,
-  .vtt-scene-pill {
+  .vtt-scene-pill,
+  .vtt-pill,
+  .vtt-section [role="note"] {
     border: 1px solid CanvasText !important;
   }
 
@@ -4218,6 +4243,24 @@ div:has(> [data-testid="home-rules-drawer"]) {
   .vtt-scene-action,
   .vtt-cond-btn {
     border: 1px solid ButtonText !important;
+  }
+
+  .vtt-btn--active,
+  .vtt-cond-btn--active,
+  .vtt-token-row[aria-pressed="true"],
+  .vtt-scene-item[aria-pressed="true"],
+  .vtt-init-row[data-active="true"] {
+    border: 2px solid Highlight !important;
+  }
+
+  .vtt-cond-btn[data-legacy-scope="true"] {
+    border-style: dashed !important;
+  }
+
+  .vtt-btn[aria-disabled="true"],
+  .vtt-cond-btn[aria-disabled="true"] {
+    color: GrayText !important;
+    border-color: GrayText !important;
   }
 }
 

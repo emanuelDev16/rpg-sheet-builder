@@ -258,6 +258,58 @@ describe('Strict i18n dictionary parity & fallback', () => {
     expect(localizeTableColumn('WEAPON', 'pt-BR')).toBe('ARMA');
   });
 
+  it('provides localized VTT multisystem rules, range bands, conditions, and initiative across pt-BR, en, and es', () => {
+    expect(translate('pt-BR', 'vtt.rules.section')).toBe('REGRAS DA CENA');
+    expect(translate('en', 'vtt.rules.section')).toBe('SCENE RULES');
+    expect(translate('es', 'vtt.rules.section')).toBe('REGLAS DE ESCENA');
+
+    expect(translate('pt-BR', 'vtt.rules.metric.alternating-5-10-5')).toBe('Alternada (5/10/5)');
+    expect(translate('en', 'vtt.rules.metric.alternating-5-10-5')).toBe('Alternating (5/10/5)');
+    expect(translate('es', 'vtt.rules.metric.alternating-5-10-5')).toBe('Alternada (5/10/5)');
+
+    expect(translate('pt-BR', 'vtt.rules.unit.ft')).toBe('Pés (ft)');
+    expect(translate('en', 'vtt.rules.unit.ft')).toBe('Feet (ft)');
+    expect(translate('es', 'vtt.rules.unit.ft')).toBe('Pies (ft)');
+
+    expect(translate('pt-BR', 'vtt.cyberpunk.rangeLabel', { band: translate('pt-BR', 'vtt.cyberpunk.band.13-25m') })).toBe('Alcance 13–25m');
+    expect(translate('en', 'vtt.cyberpunk.rangeLabel', { band: translate('en', 'vtt.cyberpunk.band.13-25m') })).toBe('Range 13–25m');
+    expect(translate('es', 'vtt.cyberpunk.rangeLabel', { band: translate('es', 'vtt.cyberpunk.band.13-25m') })).toBe('Alcance 13–25m');
+
+    expect(translate('pt-BR', 'vtt.cond.seriously_wounded')).toBe('Ferido Grave');
+    expect(translate('en', 'vtt.cond.seriously_wounded')).toBe('Seriously Wounded');
+    expect(translate('es', 'vtt.cond.seriously_wounded')).toBe('Herido Grave');
+    expect(translate('pt-BR', 'vtt.cond.torpor')).toBe('Em Torpor');
+    expect(translate('en', 'vtt.cond.torpor')).toBe('Torpor');
+    expect(translate('es', 'vtt.cond.torpor')).toBe('Letargo');
+
+    expect(translate('pt-BR', 'vtt.init.rollDnd5e')).toBe('ROLAR 1d20 + MOD');
+    expect(translate('en', 'vtt.init.rollDnd5e')).toBe('ROLL 1d20 + MOD');
+    expect(translate('es', 'vtt.init.rollDnd5e')).toBe('TIRAR 1d20 + MOD');
+    expect(translate('pt-BR', 'vtt.init.rollCyberpunk')).toBe('ROLAR 1d10 + REF');
+    expect(translate('en', 'vtt.init.rollCyberpunk')).toBe('ROLL 1d10 + REF');
+    expect(translate('es', 'vtt.init.rollCyberpunk')).toBe('TIRAR 1d10 + REF');
+    expect(translate('pt-BR', 'vtt.init.rollWodV20')).toBe('ROLAR 1d10 + BASE');
+    expect(translate('en', 'vtt.init.rollWodV20')).toBe('ROLL 1d10 + BASE');
+    expect(translate('es', 'vtt.init.rollWodV20')).toBe('TIRAR 1d10 + BASE');
+    expect(translate('pt-BR', 'vtt.init.cyberpunkNoExplodeHint')).toContain('sem explosão');
+    expect(translate('en', 'vtt.init.cyberpunkNoExplodeHint')).toContain('no crit/fumble explosion');
+    expect(translate('es', 'vtt.init.cyberpunkNoExplodeHint')).toContain('sin explosión');
+    expect(translate('pt-BR', 'vtt.init.v5NoticeTitle')).toBe('Ordem Narrativa / Simultânea (V5)');
+    expect(translate('en', 'vtt.init.v5NoticeTitle')).toBe('Narrative / Simultaneous Order (V5)');
+    expect(translate('es', 'vtt.init.v5NoticeTitle')).toBe('Orden Narrativo / Simultáneo (V5)');
+
+    expect(translate('pt-BR', 'vtt.init.rollResult', { sides: 10, die: 10, signedMod: '+ 8', total: 18 })).toBe('Rolagem: 1d10 (10) + 8 = 18');
+    expect(translate('en', 'vtt.init.rollResult', { sides: 10, die: 10, signedMod: '+ 8', total: 18 })).toBe('Roll: 1d10 (10) + 8 = 18');
+    expect(translate('es', 'vtt.init.rollResult', { sides: 10, die: 10, signedMod: '+ 8', total: 18 })).toBe('Tirada: 1d10 (10) + 8 = 18');
+
+    expect(translate('pt-BR', 'vtt.badge.ac')).toBe('CA');
+    expect(translate('en', 'vtt.badge.ac')).toBe('AC');
+    expect(translate('es', 'vtt.badge.ac')).toBe('CA');
+    expect(translate('pt-BR', 'vtt.badge.sp')).toBe('SP');
+    expect(translate('en', 'vtt.badge.sp')).toBe('SP');
+    expect(translate('es', 'vtt.badge.sp')).toBe('SP');
+  });
+
   it('maps all 4 D&D 5e progression entry kinds to distinct localized badges', () => {
     const tPt = (k: Parameters<typeof translate>[1], v?: Record<string, string | number>) => translate('pt-BR', k, v);
     const tEn = (k: Parameters<typeof translate>[1], v?: Record<string, string | number>) => translate('en', k, v);
