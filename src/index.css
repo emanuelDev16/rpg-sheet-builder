@@ -4735,4 +4735,26 @@ select.vtt-input option {
   .topbar-new-sheet-btn {
     border: 1px solid ButtonText !important;
   }
+
+  .home-filter-pill {
+    border: 1px solid ButtonText !important;
+  }
+
+  .home-view-empty {
+    border: 1px dashed CanvasText !important;
+  }
+}
+
+@media (max-width: 932px) {
+  .home-search-input {
+    font-size: 16px;
+  }
+}
+
+[data-theme="eink"] .home-view-shell,
+[data-theme="eink"] .home-view-shell * {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
 }
