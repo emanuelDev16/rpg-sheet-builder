@@ -103,7 +103,8 @@ test.describe('VTT MVP E2E: Fog of War persistence, Map Ping, and eink theme', (
     await expect(page.getByTestId('vtt-fog-status')).toHaveText('ON · 0 op(s)');
 
     // Switch to eink theme and verify zero box-shadows on VTT toolbars
-    const einkBtn = page.getByRole('banner').getByTestId('theme-option-eink');
+    await page.getByTestId('topbar-menu-btn').click();
+    const einkBtn = page.getByTestId('topbar-menu-popover').getByTestId('theme-option-eink');
     await einkBtn.click();
     await expect(einkBtn).toHaveAttribute('aria-pressed', 'true');
     await expect

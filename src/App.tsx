@@ -152,6 +152,11 @@ import {
   readStoredTheme,
   ThemeMode,
 } from './utils/theme';
+import { MotionRoot } from './components/motion/MotionRoot';
+import {
+  persistDiceAnimationPreference,
+  readDiceAnimationPreference,
+} from './utils/motionPreferences';
 import { useFocusTrap } from './utils/useFocusTrap';
 import {
   BENTO_TWO_COLUMN_MEDIA_QUERY,
@@ -258,13 +263,18 @@ interface HydratedAppWorkspaceProps {
   sheetsStore: SheetsStore;
   language: AppLanguage;
   theme: ThemeMode;
+  diceAnimationEnabled: boolean;
   onChangeLanguage: (language: AppLanguage) => void;
   onChangeTheme: (theme: ThemeMode) => void;
+  onToggleDiceAnimation: () => void;
 }
 
 export default function App() {
   const [language, setLanguage] = useState<AppLanguage>(readStoredLanguage);
   const [theme, setTheme] = useState<ThemeMode>(readStoredTheme);
+  const [diceAnimationEnabled, setDiceAnimationEnabled] = useState<boolean>(
+    readDiceAnimationPreference,
+  );
   const [sheetsStore] = useState<SheetsStore>(() => getDefaultSheetsStore());
   const [hydrationResource] = useState<SuspenseResource<HydratedWorkspacePayload>>(() => {
     const initialLang = readStoredLanguage();
@@ -292,17 +302,25 @@ export default function App() {
     persistTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    persistDiceAnimationPreference(diceAnimationEnabled);
+  }, [diceAnimationEnabled]);
+
   return (
-    <Suspense fallback={<BentoGridSkeleton language={language} />}>
-      <HydratedAppWorkspace
-        hydrationResource={hydrationResource}
-        sheetsStore={sheetsStore}
-        language={language}
-        theme={theme}
-        onChangeLanguage={setLanguage}
-        onChangeTheme={setTheme}
-      />
-    </Suspense>
+    <MotionRoot theme={theme} userEnabled={diceAnimationEnabled}>
+      <Suspense fallback={<BentoGridSkeleton language={language} />}>
+        <HydratedAppWorkspace
+          hydrationResource={hydrationResource}
+          sheetsStore={sheetsStore}
+          language={language}
+          theme={theme}
+          diceAnimationEnabled={diceAnimationEnabled}
+          onChangeLanguage={setLanguage}
+          onChangeTheme={setTheme}
+          onToggleDiceAnimation={() => setDiceAnimationEnabled((prev) => !prev)}
+        />
+      </Suspense>
+    </MotionRoot>
   );
 }
 
@@ -311,8 +329,10 @@ function HydratedAppWorkspace({
   sheetsStore,
   language,
   theme,
+  diceAnimationEnabled,
   onChangeLanguage,
   onChangeTheme,
+  onToggleDiceAnimation,
 }: HydratedAppWorkspaceProps) {
   const hydrated = use(hydrationResource.promise);
   const [workspace, setWorkspace] = useState<WorkspaceState>(hydrated.workspace);
@@ -1608,10 +1628,12 @@ function HydratedAppWorkspace({
       <TopBar
         systemCode={sheet.systemCode}
         activeSystemId={activeSystemId}
+        sheetName={sheet.characterName}
         mode={mode}
         language={language}
         theme={theme}
         isAudioMuted={isAudioMuted}
+        diceAnimationEnabled={diceAnimationEnabled}
         activeView={activeView}
         t={t.topBar}
         onGoHome={() => {
@@ -1647,6 +1669,7 @@ function HydratedAppWorkspace({
         onChangeLanguage={onChangeLanguage}
         onChangeTheme={onChangeTheme}
         onToggleAudioMute={handleToggleAudioMute}
+        onToggleDiceAnimation={onToggleDiceAnimation}
         onModeChange={setMode}
         onNewSheet={handleNewSheet}
         onOpenModal={() => setModalMode('open')}

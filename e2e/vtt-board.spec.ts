@@ -107,7 +107,8 @@ test.describe('GridSheet 2D VTT board, IndexedDB persistence, and eink theme', (
     await expect(page.getByTestId('vtt-token-coords')).toHaveText(coordsAfter);
     await expect(page.getByTestId('vtt-init-row-0')).toContainText('17 · Ghoul Guard');
 
-    const einkBtn = page.getByRole('banner').getByTestId('theme-option-eink');
+    await page.getByTestId('topbar-menu-btn').click();
+    const einkBtn = page.getByTestId('topbar-menu-popover').getByTestId('theme-option-eink');
     await einkBtn.click();
     await expect(einkBtn).toHaveAttribute('aria-pressed', 'true');
     await expect

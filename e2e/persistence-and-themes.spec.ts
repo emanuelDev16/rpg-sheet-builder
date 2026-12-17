@@ -74,10 +74,12 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
 
   test('cycles light -> dark -> eink themes and removes box-shadow in eink', async ({ page }) => {
     await page.goto('./');
-    const banner = page.getByRole('banner');
+    await page.getByTestId('topbar-menu-btn').click();
+    const menu = page.getByTestId('topbar-menu-popover');
+    await expect(menu).toBeVisible();
 
     for (const mode of ['light', 'dark', 'eink'] as const) {
-      const btn = banner.getByTestId(`theme-option-${mode}`);
+      const btn = menu.getByTestId(`theme-option-${mode}`);
       await btn.click();
       await expect(btn).toHaveAttribute('aria-pressed', 'true');
       await expect
@@ -94,6 +96,7 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
           .not.toBe('none');
       }
     }
+    await page.keyboard.press('Escape');
 
     await expect
       .poll(() =>

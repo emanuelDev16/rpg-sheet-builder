@@ -193,7 +193,8 @@ test.describe('VTT v5.2 table QoL: multi-scene isolation, conditions, ruler shor
     await expect(page.getByTestId('vtt-ruler-readout')).toHaveCount(0);
     await expect(page.getByTestId('vtt-tool-select')).toHaveAttribute('aria-pressed', 'true');
 
-    const einkBtn = page.getByRole('banner').getByTestId('theme-option-eink');
+    await page.getByTestId('topbar-menu-btn').click();
+    const einkBtn = page.getByTestId('topbar-menu-popover').getByTestId('theme-option-eink');
     await einkBtn.click();
     await expect(einkBtn).toHaveAttribute('aria-pressed', 'true');
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('eink');
