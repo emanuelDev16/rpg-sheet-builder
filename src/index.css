@@ -4758,3 +4758,185 @@ select.vtt-input option {
   transition: none !important;
   animation: none !important;
 }
+
+/* ============================================================================
+   DICE ROLL CANVAS OVERLAY (Tri-theme: light / dark / eink)
+   ============================================================================ */
+.dice-overlay-root {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background-color: var(--overlay-backdrop);
+  cursor: pointer;
+}
+
+.dice-overlay-canvas {
+  display: block;
+  width: min(560px, 100%);
+  height: min(260px, 42vh);
+  pointer-events: none;
+}
+
+.dice-overlay-live {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.dice-overlay-card {
+  width: min(380px, 100%);
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 12px 14px;
+}
+
+.dice-overlay-card[data-tone="critical"] {
+  border-color: var(--accent-primary);
+}
+
+.dice-overlay-card[data-tone="fumble"] {
+  border-color: var(--accent-danger);
+}
+
+.dice-overlay-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dice-overlay-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dice-overlay-system,
+.dice-overlay-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid var(--border-color);
+}
+
+.dice-overlay-system {
+  background-color: var(--bg-strip);
+  color: var(--text-secondary);
+}
+
+.dice-overlay-badge {
+  background-color: var(--accent-primary);
+  color: var(--accent-contrast);
+  border-color: var(--accent-primary);
+}
+
+.dice-overlay-badge[data-tone="fumble"] {
+  background-color: var(--accent-danger);
+  color: var(--accent-danger-contrast);
+  border-color: var(--accent-danger);
+}
+
+.dice-overlay-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-control);
+  background-color: var(--bg-strip);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.dice-overlay-close:hover {
+  background-color: var(--bg-hover);
+}
+
+.dice-overlay-close:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.dice-overlay-card__label {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.dice-overlay-card__summary {
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.dice-overlay-card__hint {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-muted);
+}
+
+[data-theme="eink"] .dice-overlay-root,
+[data-theme="eink"] .dice-overlay-root * {
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: none !important;
+  animation: none !important;
+}
+
+[data-theme="eink"] .dice-overlay-root {
+  background-color: rgba(230, 230, 230, 0.92);
+}
+
+@media (forced-colors: active) {
+  .dice-overlay-card {
+    border: 2px solid CanvasText !important;
+  }
+
+  .dice-overlay-close {
+    border: 1px solid ButtonText !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dice-overlay-root,
+  .dice-overlay-root * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media print {
+  .dice-overlay-root {
+    display: none !important;
+  }
+}

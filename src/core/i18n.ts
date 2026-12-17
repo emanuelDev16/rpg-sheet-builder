@@ -117,6 +117,18 @@ const PT_BR_DICT = {
   'topBar.saveBackup': 'SALVAR / BACKUP',
   'topBar.exportPdf': 'EXPORTAR PDF',
 
+  // DiceRollCanvasOverlay
+  'diceOverlay.defaultLabel': 'ROLAGEM',
+  'diceOverlay.dismissAria': 'Fechar resultado da rolagem',
+  'diceOverlay.dismissHint': 'Clique ou pressione Esc para fechar',
+  'diceOverlay.badge.messyCritical': 'CRÍTICO SANGRENTO',
+  'diceOverlay.badge.bestialFailure': 'FALHA BESTIAL',
+  'diceOverlay.badge.botch': 'FALHA CRÍTICA',
+  'diceOverlay.badge.critExplosion': 'CRÍTICO EXPLOSIVO',
+  'diceOverlay.badge.fumbleExplosion': 'FALHA EXPLOSIVA',
+  'diceOverlay.badge.nat20': '20 NATURAL',
+  'diceOverlay.badge.nat1': '1 NATURAL',
+
   // HomeView
   'home.sessionTag': '// SESSÃO_ATIVA',
   'home.sessionHeading': 'Mesa Atual',
@@ -1034,6 +1046,18 @@ export const EN: TranslationDictionary = {
   'topBar.saveBackup': 'SAVE / BACKUP',
   'topBar.exportPdf': 'EXPORT PDF',
 
+  // DiceRollCanvasOverlay
+  'diceOverlay.defaultLabel': 'ROLL',
+  'diceOverlay.dismissAria': 'Dismiss roll result',
+  'diceOverlay.dismissHint': 'Click or press Esc to dismiss',
+  'diceOverlay.badge.messyCritical': 'MESSY CRITICAL',
+  'diceOverlay.badge.bestialFailure': 'BESTIAL FAILURE',
+  'diceOverlay.badge.botch': 'BOTCH',
+  'diceOverlay.badge.critExplosion': 'CRIT EXPLOSION',
+  'diceOverlay.badge.fumbleExplosion': 'FUMBLE EXPLOSION',
+  'diceOverlay.badge.nat20': 'NAT 20',
+  'diceOverlay.badge.nat1': 'NAT 1',
+
   // HomeView
   'home.sessionTag': '// ACTIVE_SESSION',
   'home.sessionHeading': 'Current Table',
@@ -1945,6 +1969,18 @@ export const ES: TranslationDictionary = {
   'topBar.openImport': 'ABRIR / IMPORTAR',
   'topBar.saveBackup': 'GUARDAR / RESPALDO',
   'topBar.exportPdf': 'EXPORTAR PDF',
+
+  // DiceRollCanvasOverlay
+  'diceOverlay.defaultLabel': 'TIRADA',
+  'diceOverlay.dismissAria': 'Cerrar resultado de la tirada',
+  'diceOverlay.dismissHint': 'Haz clic o pulsa Esc para cerrar',
+  'diceOverlay.badge.messyCritical': 'CRÍTICO SANGRIENTO',
+  'diceOverlay.badge.bestialFailure': 'FALLO BESTIAL',
+  'diceOverlay.badge.botch': 'PIFIA',
+  'diceOverlay.badge.critExplosion': 'CRÍTICO EXPLOSIVO',
+  'diceOverlay.badge.fumbleExplosion': 'PIFIA EXPLOSIVA',
+  'diceOverlay.badge.nat20': '20 NATURAL',
+  'diceOverlay.badge.nat1': '1 NATURAL',
 
   // HomeView
   'home.sessionTag': '// SESIÓN_ACTIVA',
