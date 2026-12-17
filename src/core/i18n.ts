@@ -101,6 +101,21 @@ const PT_BR_DICT = {
   'topBar.playMode': 'MODO JOGO',
   'topBar.editMode': 'MODO EDIÇÃO',
   'topBar.modeSelectorAria': 'Seletor de modo da ficha',
+  'topBar.menuLabel': 'MENU',
+  'topBar.menuAria': 'Abrir menu de opções',
+  'topBar.menuDialogAria': 'Menu de aparência, preferências e arquivo',
+  'topBar.menuAppearance': 'APARÊNCIA',
+  'topBar.menuPreferences': 'PREFERÊNCIAS',
+  'topBar.menuFile': 'ARQUIVO / FICHA',
+  'topBar.audioLabel': 'ÁUDIO',
+  'topBar.audioMuted': 'MUDO',
+  'topBar.audioOn': 'LIGADO',
+  'topBar.diceAnimationLabel': 'ANIMAÇÃO DE DADOS',
+  'topBar.stateOn': 'ATIVO',
+  'topBar.stateOff': 'DESLIGADO',
+  'topBar.openImport': 'ABRIR / IMPORTAR',
+  'topBar.saveBackup': 'SALVAR / BACKUP',
+  'topBar.exportPdf': 'EXPORTAR PDF',
 
   // HomeView
   'home.sessionTag': '// SESSÃO_ATIVA',
@@ -1002,6 +1017,21 @@ export const EN: TranslationDictionary = {
   'topBar.playMode': 'PLAY MODE',
   'topBar.editMode': 'EDIT MODE',
   'topBar.modeSelectorAria': 'Sheet mode selector',
+  'topBar.menuLabel': 'MENU',
+  'topBar.menuAria': 'Open options menu',
+  'topBar.menuDialogAria': 'Appearance, preferences, and file menu',
+  'topBar.menuAppearance': 'APPEARANCE',
+  'topBar.menuPreferences': 'PREFERENCES',
+  'topBar.menuFile': 'FILE / SHEET',
+  'topBar.audioLabel': 'AUDIO',
+  'topBar.audioMuted': 'MUTED',
+  'topBar.audioOn': 'ON',
+  'topBar.diceAnimationLabel': 'DICE ANIMATION',
+  'topBar.stateOn': 'ON',
+  'topBar.stateOff': 'OFF',
+  'topBar.openImport': 'OPEN / IMPORT',
+  'topBar.saveBackup': 'SAVE / BACKUP',
+  'topBar.exportPdf': 'EXPORT PDF',
 
   // HomeView
   'home.sessionTag': '// ACTIVE_SESSION',
@@ -1898,6 +1928,21 @@ export const ES: TranslationDictionary = {
   'topBar.playMode': 'MODO JUEGO',
   'topBar.editMode': 'MODO EDICIÓN',
   'topBar.modeSelectorAria': 'Selector de modo de la hoja',
+  'topBar.menuLabel': 'MENÚ',
+  'topBar.menuAria': 'Abrir menú de opciones',
+  'topBar.menuDialogAria': 'Menú de apariencia, preferencias y archivo',
+  'topBar.menuAppearance': 'APARIENCIA',
+  'topBar.menuPreferences': 'PREFERENCIAS',
+  'topBar.menuFile': 'ARCHIVO / HOJA',
+  'topBar.audioLabel': 'AUDIO',
+  'topBar.audioMuted': 'SILENCIADO',
+  'topBar.audioOn': 'ACTIVO',
+  'topBar.diceAnimationLabel': 'ANIMACIÓN DE DADOS',
+  'topBar.stateOn': 'ACTIVO',
+  'topBar.stateOff': 'INACTIVO',
+  'topBar.openImport': 'ABRIR / IMPORTAR',
+  'topBar.saveBackup': 'GUARDAR / RESPALDO',
+  'topBar.exportPdf': 'EXPORTAR PDF',
 
   // HomeView
   'home.sessionTag': '// SESIÓN_ACTIVA',
@@ -2876,6 +2921,21 @@ export interface AppTranslations {
     playMode: string;
     editMode: string;
     modeSelectorAria: string;
+    menuLabel: string;
+    menuAria: string;
+    menuDialogAria: string;
+    menuAppearance: string;
+    menuPreferences: string;
+    menuFile: string;
+    audioLabel: string;
+    audioMuted: string;
+    audioOn: string;
+    diceAnimationLabel: string;
+    stateOn: string;
+    stateOff: string;
+    openImport: string;
+    saveBackup: string;
+    exportPdf: string;
   };
   tabNav: {
     ariaLabel: string;
@@ -3050,6 +3110,21 @@ export function getTranslations(lang: AppLanguage): AppTranslations {
       playMode: t('topBar.playMode'),
       editMode: t('topBar.editMode'),
       modeSelectorAria: t('topBar.modeSelectorAria'),
+      menuLabel: t('topBar.menuLabel'),
+      menuAria: t('topBar.menuAria'),
+      menuDialogAria: t('topBar.menuDialogAria'),
+      menuAppearance: t('topBar.menuAppearance'),
+      menuPreferences: t('topBar.menuPreferences'),
+      menuFile: t('topBar.menuFile'),
+      audioLabel: t('topBar.audioLabel'),
+      audioMuted: t('topBar.audioMuted'),
+      audioOn: t('topBar.audioOn'),
+      diceAnimationLabel: t('topBar.diceAnimationLabel'),
+      stateOn: t('topBar.stateOn'),
+      stateOff: t('topBar.stateOff'),
+      openImport: t('topBar.openImport'),
+      saveBackup: t('topBar.saveBackup'),
+      exportPdf: t('topBar.exportPdf'),
     },
     tabNav: {
       ariaLabel: t('tabNav.ariaLabel'),

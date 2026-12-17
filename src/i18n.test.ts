@@ -64,6 +64,12 @@ describe('Strict i18n dictionary parity & fallback', () => {
     expect(translate('pt-BR', 'topBar.pdfStyleMinimal')).toBe('Minimalista');
     expect(translate('en', 'topBar.pdfStyleMinimal')).toBe('Minimalist');
     expect(translate('es', 'topBar.pdfStyleMinimal')).toBe('Minimalista');
+    expect(translate('pt-BR', 'topBar.menuLabel')).toBe('MENU');
+    expect(translate('en', 'topBar.menuLabel')).toBe('MENU');
+    expect(translate('es', 'topBar.menuLabel')).toBe('MENÚ');
+    expect(translate('pt-BR', 'topBar.diceAnimationLabel')).toBe('ANIMAÇÃO DE DADOS');
+    expect(translate('en', 'topBar.diceAnimationLabel')).toBe('DICE ANIMATION');
+    expect(translate('es', 'topBar.diceAnimationLabel')).toBe('ANIMACIÓN DE DADOS');
 
     expect(translate('en', 'xp.insufficientBadge', { missing: 5 })).toBe('NEED 5 XP');
     expect(translate('es', 'xp.catalogCount', { possible: 3, total: 10 })).toBe(
@@ -331,6 +337,7 @@ describe('Strict i18n dictionary parity & fallback', () => {
 
   it('maintains identical interpolation placeholders and guards against accidental untranslated PT-BR entries', () => {
     const ALLOWED_IDENTICAL_PT_EN_KEYS = new Set([
+      'topBar.menuLabel',
       'sidebar.roll.nat20Badge',
       'sidebar.roll.nat1Badge',
       'cyberpunk.combat.critBadge',
