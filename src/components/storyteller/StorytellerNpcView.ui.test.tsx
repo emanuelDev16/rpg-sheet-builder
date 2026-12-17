@@ -68,6 +68,18 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
       expect(screen.getByTestId('gm-npc-count').textContent).toBe('2 NPC(S)');
     });
     expect(screen.getByRole('heading', { name: 'Vampire Neonate' })).toBeTruthy();
+
+    const spawnButtons = Array.from(document.querySelectorAll('[data-testid^="gm-spawn-"]'));
+    expect(spawnButtons.length).toBeGreaterThan(4);
+    for (const btn of spawnButtons) {
+      const text = (btn.textContent ?? '').trim();
+      expect(text.length).toBeGreaterThan(0);
+      expect(text).not.toContain('storyteller.');
+    }
+    fireEvent.click(screen.getByTestId('gm-spawn-dnd_guard'));
+    expect(screen.getByRole('heading', { name: 'Guard (5e)' })).toBeTruthy();
+    const guardCard = screen.getByRole('heading', { name: 'Guard (5e)' }).closest('article');
+    expect(guardCard?.textContent).toContain('Guard (5e)');
   });
 
   it('executes 1-click Physical/Social/Mental rolls, updates Health/Willpower, and bridges to VTT', async () => {

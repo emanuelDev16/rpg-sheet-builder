@@ -25,8 +25,11 @@ import { applyEndOfSession, buildEndOfSessionPlan } from './wodSessionEnd';
 import {
   adjustNpcWillpower,
   applyNpcHealthDamage,
+  applyNpcSimpleHpDelta,
   createNpcFromTemplate,
+  getNpcArchetypesBySystem,
   npcToVttToken,
+  resolveNpcQuickRoll,
   STORYTELLER_NPC_TEMPLATES,
   validateStorytellerNpc,
   type StorytellerNpc,
@@ -443,5 +446,93 @@ describe('Track 2 Storyteller Kit Core', () => {
       }),
       FUZZ_OPTS,
     );
+  });
+
+  it('filters multisystem archetypes, resolves quick rolls RAW per system, and applies simple vs WoD HP deltas', () => {
+    expect(getNpcArchetypesBySystem('dnd5e').map((t) => t.archetype)).toEqual(['dnd_guard', 'dnd_skeleton', 'dnd_acolyte']);
+    expect(getNpcArchetypesBySystem('cyberpunk').map((t) => t.archetype)).toEqual([
+      'cp_boosterganger', 'cp_corp_sec', 'cp_netrunner',
+    ]);
+    expect(getNpcArchetypesBySystem('wod-v20').map((t) => t.archetype)).toEqual(['v20_bruiser', 'v20_neonate']);
+    expect(getNpcArchetypesBySystem('wod-v5')).toHaveLength(4);
+    expect(getNpcArchetypesBySystem('wod')).toHaveLength(4);
+    expect(getNpcArchetypesBySystem('generic')).toHaveLength(12);
+
+    const guard = createNpcFromTemplate('dnd_guard');
+    expect(resolveNpcQuickRoll(guard, 'attack', () => 0.99)).toMatchObject({
+      ok: true, rolls: [20], total: 23, isCritical: true, isFumble: false, formula: '1d20 + 3', isPoolRoll: false,
+    });
+    expect(resolveNpcQuickRoll(guard, 'initiative', () => 0)).toMatchObject({
+      ok: true, rolls: [1], total: 2, isCritical: false, isFumble: true, formula: '1d20 + 1',
+    });
+    expect(resolveNpcQuickRoll(guard, 'damage', () => 0.5)).toMatchObject({
+      ok: true, total: 5, isCritical: false, isFumble: false,
+    });
+    expect(resolveNpcQuickRoll(
+      { ...guard, systemStats: { dnd5e: { ac: 16, damageFormula: '1d4-5' } } },
+      'damage',
+      () => 0,
+    ).total).toBe(0);
+    expect(resolveNpcQuickRoll(
+      { ...guard, systemStats: { dnd5e: { ac: 16, damageFormula: 'evil()' } } },
+      'damage',
+      () => 0.5,
+    )).toMatchObject({ ok: true, rolls: [3], total: 3 });
+
+    const corpSec = createNpcFromTemplate('cp_corp_sec');
+    expect(resolveNpcQuickRoll(corpSec, 'attack', () => 0.99)).toMatchObject({
+      ok: true, rolls: [10], total: 22, isCritical: false, isFumble: false, isPoolRoll: false,
+    });
+    expect(resolveNpcQuickRoll(corpSec, 'attack', () => 0)).toMatchObject({
+      ok: true, rolls: [1], total: 13, isCritical: false, isFumble: false,
+    });
+    expect(resolveNpcQuickRoll(corpSec, 'initiative', () => 0.99)).toMatchObject({
+      ok: true, rolls: [10], total: 16, isCritical: false, isFumble: false,
+    });
+    expect(resolveNpcQuickRoll(corpSec, 'damage', () => 0.5)).toMatchObject({
+      ok: true, rolls: [4, 4, 4], total: 12,
+    });
+    const extremeCp = resolveNpcQuickRoll(
+      { ...corpSec, systemStats: { cyberpunk: { combatBase: 1e21, ref: -5 } } },
+      'attack',
+      () => 0.5,
+    );
+    expect(extremeCp.ok).toBe(true);
+    expect(extremeCp.total).toBeLessThanOrEqual(35);
+
+    const v20Bruiser = createNpcFromTemplate('v20_bruiser');
+    expect(resolveNpcQuickRoll(v20Bruiser, 'physical', () => 0)).toMatchObject({
+      ok: true, isPoolRoll: true, total: 0, isFumble: true, outcome: 'botch', rulePreset: 'storyteller-v20',
+    });
+    expect(resolveNpcQuickRoll(v20Bruiser, 'physical', rngSeq([8, 7, 1, 2, 2, 2, 2]))).toMatchObject({
+      ok: true, total: 1, isFumble: false, outcome: 'success', rulePreset: 'storyteller-v20',
+    });
+
+    const v5Npc = createNpcFromTemplate('vampire_neonate', { systemId: 'wod-v5', physicalPool: 4, difficulty: 3 });
+    expect(resolveNpcQuickRoll(v5Npc, 'physical', rngSeq([10, 10, 6, 1]))).toMatchObject({
+      ok: true, total: 5, isCritical: true, isFumble: false, rulePreset: 'vampire-v5',
+    });
+
+    const genericNpc = createNpcFromTemplate('mortal_security', { systemId: 'generic', healthMax: 30 });
+    expect(resolveNpcQuickRoll(genericNpc, 'attack', () => 0.5)).toMatchObject({ ok: true, formula: '1d20', rolls: [11], total: 11 });
+    expect(resolveNpcQuickRoll(genericNpc, 'damage', () => 0.5)).toMatchObject({ ok: true, rolls: [4], total: 4 });
+    expect(resolveNpcQuickRoll(genericNpc, 'physical', () => 0.99).isPoolRoll).toBe(true);
+
+    const dndHurt = applyNpcSimpleHpDelta(guard, -5);
+    expect(dndHurt).toMatchObject({ healthSuperficial: 5, healthAggravated: 0 });
+    expect(validateStorytellerNpc(dndHurt).valid).toBe(true);
+    expect(applyNpcSimpleHpDelta(guard, -100)).toMatchObject({ healthSuperficial: 11, healthAggravated: 0 });
+    expect(applyNpcSimpleHpDelta(dndHurt, 4)).toMatchObject({ healthSuperficial: 1, healthAggravated: 0 });
+    expect(applyNpcSimpleHpDelta(dndHurt, 100)).toMatchObject({ healthSuperficial: 0, healthAggravated: 0 });
+    expect(applyNpcSimpleHpDelta(guard, Number.NaN)).toBe(guard);
+    expect(applyNpcSimpleHpDelta(guard, 0)).toBe(guard);
+    expect(applyNpcSimpleHpDelta(corpSec, -12)).toMatchObject({ healthSuperficial: 12, healthAggravated: 0 });
+    expect(applyNpcSimpleHpDelta(genericNpc, -8)).toMatchObject({ healthSuperficial: 8, healthAggravated: 0 });
+
+    const wodDamaged = { ...v20Bruiser, healthAggravated: 2, healthSuperficial: 1 };
+    expect(applyNpcSimpleHpDelta(wodDamaged, -2)).toMatchObject({ healthAggravated: 2, healthSuperficial: 3 });
+    const wodHealed = applyNpcSimpleHpDelta(wodDamaged, 2);
+    expect(wodHealed).toMatchObject({ healthAggravated: 2, healthSuperficial: 0 });
+    expect(applyNpcSimpleHpDelta(wodHealed, 5)).toBe(wodHealed);
   });
 });
