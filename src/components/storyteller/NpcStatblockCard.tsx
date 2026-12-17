@@ -3,7 +3,7 @@ import { ChevronDown, Dices, MapPin, Minus, Pencil, Plus, Trash2 } from 'lucide-
 import type { TranslateFn, TranslationKey } from '../../core/i18n';
 import { nowIsoUtc } from '../../core/sheetTypes';
 import {
-  adjustNpcWillpower, applyNpcHealthDamage, maxHealthForSystem, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, type StorytellerNpc,
+  adjustNpcWillpower, applyNpcHealthDamage, maxHealthForSystem, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, STORYTELLER_NPC_TEMPLATES, type StorytellerNpc,
 } from '../../core/storytellerNpcs';
 
 export type NpcPoolKind = 'physical' | 'social' | 'mental';
@@ -35,6 +35,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(() => makeDraft(npc));
   const maxHpCap = maxHealthForSystem(npc.systemId);
+  const archetypeLabelKey = STORYTELLER_NPC_TEMPLATES.find((tpl) => tpl.archetype === npc.archetype)?.labelKey ?? 'storyteller.npc.archetype.custom';
 
   const commitEdit = () => {
     const healthMax = clamp(draft.healthMax, 1, maxHpCap), healthAggravated = Math.min(npc.healthAggravated, healthMax);
@@ -71,7 +72,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
-            <span className="gm-npc-pill">{t(`storyteller.npc.archetype.${npc.archetype}` as TranslationKey)}</span>
+            <span className="gm-npc-pill">{t(archetypeLabelKey as TranslationKey)}</span>
             <span className="gm-npc-pill">{t('storyteller.npc.diffBadge', { diff: npc.difficulty })}</span>
           </div>
           <h3 className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--ink-primary)] break-words">{npc.name}</h3>

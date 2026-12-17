@@ -27,14 +27,14 @@ export interface NpcQuickRollResult {
 
 const DAMAGE_FORMULA_RE = /^(\d+)d(\d+)(?:[+-]\d+)?$/;
 const isWodSystem = (sys?: string): boolean => sys === 'wod' || sys === 'wod-v5' || sys === 'wod-v20';
-const maxHealthForNpc = (sys?: string): number => (isWodSystem(sys) ? 20 : 999);
+export const maxHealthForSystem = (sys?: string): number => (isWodSystem(sys) ? 20 : 999);
 const clampInt = (v: number, min: number, max: number): number => (Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : min);
 const safeInt = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback);
 const normalizeRng = (rng: () => number = Math.random): (() => number) => () => {
   const v = rng();
   return typeof v === 'number' && Number.isFinite(v) ? Math.min(0.999999999, Math.max(0, v)) : 0.5;
 };
-const isSafeDamageFormula = (val: unknown): val is string => {
+export const isValidDamageFormula = (val: unknown): val is string => {
   if (typeof val !== 'string' || val.length > 24) return false;
   const m = DAMAGE_FORMULA_RE.exec(val);
   return Boolean(m && Number(m[1]) >= 1 && Number(m[1]) <= MAX_DICE_COUNT && Number(m[2]) >= 2 && Number(m[2]) <= MAX_DICE_SIDES);
@@ -46,10 +46,8 @@ const mapCombatKind = (kind: NpcQuickRollKind): 'attack' | 'initiative' | 'damag
   if (kind === 'social' || kind === 'initiative') return 'initiative';
   return 'damage';
 };
-const rollFlatFormula = (
+const rollDamageFormula = (
   systemId: StorytellerNpcSystemId,
-  kind: 'attack' | 'initiative' | 'damage',
-  labelKey: string,
   formula: string,
   rng: () => number,
 ): NpcQuickRollResult => {
@@ -57,11 +55,11 @@ const rollFlatFormula = (
   return {
     ok: res.ok,
     systemId,
-    kind,
-    labelKey,
+    kind: 'damage',
+    labelKey: 'storyteller.npc.rollDamage',
     formula: res.resolvedExpression || formula,
     rolls: res.rolls,
-    total: res.total,
+    total: Math.max(0, res.total),
     breakdown: res.breakdown,
     isCritical: false,
     isFumble: false,
@@ -78,10 +76,12 @@ export function resolveNpcQuickRoll(
   if (npc.systemId === 'dnd5e') {
     const resolvedKind = mapCombatKind(kind);
     if (resolvedKind === 'damage') {
-      const formula = isSafeDamageFormula(npc.systemStats?.dnd5e?.damageFormula) ? npc.systemStats.dnd5e.damageFormula : '1d4';
-      return rollFlatFormula(npc.systemId, 'damage', 'storyteller.npc.rollDamage', formula, safeRng);
+      const formula = isValidDamageFormula(npc.systemStats?.dnd5e?.damageFormula) ? npc.systemStats.dnd5e.damageFormula : '1d4';
+      return rollDamageFormula(npc.systemId, formula, safeRng);
     }
-    const bonus = resolvedKind === 'attack' ? safeInt(npc.systemStats?.dnd5e?.attackBonus, 0) : safeInt(npc.systemStats?.dnd5e?.initBonus, 0);
+    const bonus = resolvedKind === 'attack'
+      ? clampInt(safeInt(npc.systemStats?.dnd5e?.attackBonus, 0), -5, 20)
+      : clampInt(safeInt(npc.systemStats?.dnd5e?.initBonus, 0), -10, 20);
     const res = rollD20Check({ mode: 'normal', bonus, rng: safeRng });
     return {
       ok: true,
@@ -101,16 +101,32 @@ export function resolveNpcQuickRoll(
   if (npc.systemId === 'cyberpunk') {
     const resolvedKind = mapCombatKind(kind);
     if (resolvedKind === 'damage') {
-      const formula = isSafeDamageFormula(npc.systemStats?.cyberpunk?.damageFormula) ? npc.systemStats.cyberpunk.damageFormula : '2d6';
-      return rollFlatFormula(npc.systemId, 'damage', 'storyteller.npc.rollDamage', formula, safeRng);
+      const formula = isValidDamageFormula(npc.systemStats?.cyberpunk?.damageFormula) ? npc.systemStats.cyberpunk.damageFormula : '2d6';
+      return rollDamageFormula(npc.systemId, formula, safeRng);
     }
-    const bonus = resolvedKind === 'attack' ? safeInt(npc.systemStats?.cyberpunk?.combatBase, 0) : safeInt(npc.systemStats?.cyberpunk?.ref, 0);
+    const bonus = resolvedKind === 'attack'
+      ? clampInt(safeInt(npc.systemStats?.cyberpunk?.combatBase, 0), 0, 25)
+      : clampInt(safeInt(npc.systemStats?.cyberpunk?.ref, 0), 0, 10);
+    const die = Math.floor(safeRng() * 10) + 1;
+    const total = die + bonus;
     const labelKey = resolvedKind === 'attack' ? 'storyteller.npc.rollAttack' : 'storyteller.npc.rollInitiative';
-    return rollFlatFormula(npc.systemId, resolvedKind, labelKey, formatDieFormula('1d10', bonus), safeRng);
+    return {
+      ok: true,
+      systemId: npc.systemId,
+      kind: resolvedKind,
+      labelKey,
+      formula: formatDieFormula('1d10', bonus),
+      rolls: [die],
+      total,
+      breakdown: bonus === 0 ? `1d10[${die}] → ${total}` : `1d10[${die}] ${formatSignedMod(bonus)} → ${total}`,
+      isCritical: false,
+      isFumble: false,
+      isPoolRoll: false,
+    };
   }
 
   if (!isWodSystem(npc.systemId) && (kind === 'attack' || kind === 'initiative' || kind === 'damage')) {
-    if (kind === 'damage') return rollFlatFormula(npc.systemId, 'damage', 'storyteller.npc.rollDamage', '1d6', safeRng);
+    if (kind === 'damage') return rollDamageFormula(npc.systemId, '1d6', safeRng);
     const res = rollD20Check({ mode: 'normal', bonus: 0, rng: safeRng });
     return {
       ok: true,
@@ -161,7 +177,7 @@ export function resolveNpcQuickRoll(
 }
 
 export function applyNpcHealthDamage(npc: StorytellerNpc, kind: 'superficial' | 'aggravated', delta: number): StorytellerNpc {
-  const max = clampInt(npc.healthMax, 1, maxHealthForNpc(npc.systemId));
+  const max = clampInt(npc.healthMax, 1, maxHealthForSystem(npc.systemId));
   const steps = Number.isFinite(delta) ? Math.max(-max, Math.min(max * 2, Math.round(delta))) : 0;
   if (steps === 0) return npc;
   let nextAgg = clampInt(npc.healthAggravated, 0, max);
@@ -178,6 +194,7 @@ export function applyNpcHealthDamage(npc: StorytellerNpc, kind: 'superficial' | 
     if (kind === 'superficial') nextSup = Math.max(0, nextSup - heal);
     else nextAgg = Math.max(0, nextAgg - heal);
   }
+  if (nextSup === npc.healthSuperficial && nextAgg === npc.healthAggravated) return npc;
   return { ...npc, healthSuperficial: nextSup, healthAggravated: nextAgg, updatedAt: nowIsoUtc() };
 }
 
@@ -185,7 +202,7 @@ export function applyNpcSimpleHpDelta(npc: StorytellerNpc, delta: number): Story
   const steps = Number.isFinite(delta) ? Math.round(delta) : 0;
   if (steps === 0) return npc;
   if (isWodSystem(npc.systemId)) return applyNpcHealthDamage(npc, 'superficial', -steps);
-  const max = clampInt(npc.healthMax, 1, maxHealthForNpc(npc.systemId));
+  const max = clampInt(npc.healthMax, 1, maxHealthForSystem(npc.systemId));
   const curAgg = clampInt(npc.healthAggravated, 0, max);
   const curSup = clampInt(npc.healthSuperficial, 0, max - curAgg);
   const curHp = Math.max(0, max - curAgg - curSup);

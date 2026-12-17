@@ -1,10 +1,11 @@
-import { MAX_DICE_COUNT, MAX_DICE_SIDES } from './formula.ts';
 import { nowIsoUtc, SYSTEM_OPTIONS, type SystemId } from './sheetTypes.ts';
 import { findDangerousKeyPath, isValidIsoDateTime } from './sheetValidation.ts';
 import { getNpcArchetypesBySystem, STORYTELLER_NPC_TEMPLATES } from './storytellerNpcArchetypes.ts';
 import {
   applyNpcHealthDamage,
   applyNpcSimpleHpDelta,
+  isValidDamageFormula,
+  maxHealthForSystem,
   resolveNpcQuickRoll,
   type NpcQuickRollKind,
   type NpcQuickRollResult,
@@ -17,6 +18,7 @@ export {
   getNpcArchetypesBySystem,
   applyNpcHealthDamage,
   applyNpcSimpleHpDelta,
+  maxHealthForSystem,
   resolveNpcQuickRoll,
   type NpcQuickRollKind,
   type NpcQuickRollResult,
@@ -76,19 +78,12 @@ const ALLOWED_NPC_KEYS = new Set<string>([
 const ALLOWED_STATS_KEYS = new Set(['dnd5e', 'cyberpunk']);
 const ALLOWED_DND5E_KEYS = new Set(['ac', 'cr', 'initBonus', 'attackBonus', 'damageFormula']);
 const ALLOWED_CP_KEYS = new Set(['ref', 'sp', 'combatBase', 'damageFormula']);
-const DAMAGE_FORMULA_RE = /^(\d+)d(\d+)(?:[+-]\d+)?$/;
 const DND5E_INT_BOUNDS = [['ac', 1, 30, true], ['initBonus', -10, 20, false], ['attackBonus', -5, 20, false]] as const;
 const CP_INT_BOUNDS = [['ref', 1, 10, false], ['sp', 0, 30, false], ['combatBase', 1, 25, false]] as const;
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v));
-export const maxHealthForSystem = (sys?: string): number => (sys === 'wod' || sys === 'wod-v5' || sys === 'wod-v20' ? 20 : 999);
 const clampInt = (v: number, min: number, max: number): number => (Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : min);
 const makeNpcId = (): string => (typeof globalThis.crypto?.randomUUID === 'function' ? `npc_${globalThis.crypto.randomUUID()}` : `npc_${Date.now()}_${Math.floor(Math.random() * 1e6)}`);
-const isValidDamageFormula = (val: unknown): val is string => {
-  if (typeof val !== 'string' || val.length > 24) return false;
-  const m = DAMAGE_FORMULA_RE.exec(val);
-  return Boolean(m && Number(m[1]) >= 1 && Number(m[1]) <= MAX_DICE_COUNT && Number(m[2]) >= 2 && Number(m[2]) <= MAX_DICE_SIDES);
-};
 function sanitizeSub<T>(raw: unknown, bounds: readonly (readonly [string, number, number, boolean])[], defaultAc?: number): T | undefined {
   if (!isPlainObject(raw)) return undefined;
   const out: Record<string, unknown> = {};
