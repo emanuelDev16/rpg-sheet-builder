@@ -50,11 +50,13 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
   test('persists edited WoD V5 sheet name in IndexedDB across page reload', async ({ page }) => {
     await page.goto('./');
 
-    await page.getByTestId('home-create-wod-v5').click();
-    await expect(page.getByTestId('home-wod-modal')).toBeVisible();
-    await page.getByTestId('home-wod-mode-quick').click();
-    await page.getByTestId('home-wod-name-input').fill('E2E Initial Kindred');
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-mode-quick').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill('E2E Initial Kindred');
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     await page.getByRole('button', { name: 'EDIT MODE' }).click();
     const titleInput = page.getByLabel('Character title');
@@ -131,11 +133,13 @@ test.describe('IndexedDB persistence, tri-theme invariants, and sync halt', () =
     );
     await page.goto('./');
     await firstSyncResponse;
-    await expect(page.getByTestId('home-create-wod-v5')).toBeVisible();
+    await expect(page.getByTestId('new-sheet-btn')).toBeVisible();
 
-    await page.getByTestId('home-create-wod-v5').click();
-    await page.getByTestId('home-wod-name-input').fill('E2E Sync Probe');
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill('E2E Sync Probe');
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     await page.clock.runFor('05:00');
 

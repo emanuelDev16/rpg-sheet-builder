@@ -50,6 +50,9 @@ describe('Strict i18n dictionary parity & fallback', () => {
 
     expect(translate('pt-BR', 'home.themeBadge')).toBe('GRID//SHEET · TEMA');
     expect(translate('en', 'home.themeBadge')).toBe('GRID//SHEET · THEME');
+    expect(translate('pt-BR', 'home.createFirstSheet')).toBe('CRIAR PRIMEIRA FICHA');
+    expect(translate('en', 'home.createFirstSheet')).toBe('CREATE FIRST SHEET');
+    expect(translate('es', 'home.createFirstSheet')).toBe('CREAR PRIMERA HOJA');
 
     expect(translate('pt-BR', 'statusBar.mobileRulesBtn')).toBe('// REGRAS');
     expect(translate('en', 'statusBar.mobileRulesBtn')).toBe('// RULES');

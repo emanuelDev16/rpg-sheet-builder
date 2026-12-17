@@ -151,10 +151,12 @@ test.describe('Storyteller Kit: Favorite Macros, End of Session, and GM NPC Kit'
     captureRuntimeErrors = true;
 
     // 1. Create WoD V5 sheet & save a Favorite Macro in WodPoolComposer
-    await page.getByTestId('home-create-wod-v5').click();
-    await page.getByTestId('home-wod-mode-quick').click();
-    await page.getByTestId('home-wod-name-input').fill('E2E Storyteller Kindred');
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-mode-quick').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill('E2E Storyteller Kindred');
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     let sidebar = await openRollSidebar(page, testInfo);
     await sidebar.getByTestId('wod-pool-composer-toggle').click();

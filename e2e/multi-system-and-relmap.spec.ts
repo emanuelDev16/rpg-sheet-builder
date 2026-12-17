@@ -51,10 +51,12 @@ test.describe('Multi-system flows and WoD Relationship Map', () => {
   test('seeds and adds a Relationship Map node, toggles Graph <-> List, and persists after reload', async ({
     page,
   }) => {
-    await page.getByTestId('home-create-wod-v5').click();
-    await page.getByTestId('home-wod-mode-quick').click();
-    await page.getByTestId('home-wod-name-input').fill('E2E RelMap Kindred');
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-mode-quick').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill('E2E RelMap Kindred');
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     await page.getByTestId('tabnav-relmap-btn').click();
     await expect(page.getByTestId('wod-relmap-view')).toBeVisible();
@@ -96,7 +98,9 @@ test.describe('Multi-system flows and WoD Relationship Map', () => {
     test(`${sys.id} hides WoD Relationship Map and logs quick roll in RollLogSidebar`, async ({
       page,
     }, testInfo) => {
-      await page.getByRole('button', { name: `CREATE IN ${sys.id}` }).click();
+      await page.getByTestId('new-sheet-btn').click();
+      await page.getByTestId(`new-sheet-system-${sys.id.toLowerCase()}`).click();
+      await page.getByTestId('new-sheet-submit-btn').click();
       await expect(page.getByTestId('tabnav-relmap-btn')).toHaveCount(0);
 
       const isMobile = testInfo.project.name === 'chromium-mobile';

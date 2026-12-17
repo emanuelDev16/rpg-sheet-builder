@@ -701,6 +701,7 @@ function HydratedAppWorkspace({
       name: sheet.characterName?.trim() || t.t('home.unnamedCharacter'),
       systemId: detectSystemId(sheet),
       updatedAt: sheet.updatedAt,
+      xp: sheet.xp ? getAvailableXp(sheet.xp) : undefined,
     };
   }, [sheet, t]);
 
@@ -1687,35 +1688,12 @@ function HydratedAppWorkspace({
               activeSheet={activeHomeSheet}
               systems={homeSystems}
               language={language}
-              theme={theme}
-              onChangeTheme={onChangeTheme}
               onContinueSheet={() => {
                 setHomeRulesOpen(false);
                 setActiveView('sheet');
               }}
               onSelectSheet={(id) => void handleSelectHomeSheet(id)}
-              onCreateSheet={(systemId, customName, rulePreset, clan) => {
-                const validIds: SystemId[] = ['wod', 'dnd5e', 'cyberpunk', 'default', 'blank'];
-                const resolvedSys = (
-                  validIds.includes(systemId as SystemId) ? systemId : 'blank'
-                ) as SystemId;
-                const wodEdition =
-                  resolvedSys === 'wod' &&
-                  (rulePreset === 'vampire-v5' || rulePreset === 'storyteller-v20')
-                    ? rulePreset
-                    : undefined;
-                const identityInput =
-                  customName || rulePreset || clan
-                    ? {
-                        ...(customName ? { characterName: customName } : {}),
-                        ...(rulePreset ? { rulePreset } : {}),
-                        ...(wodEdition ? { edition: wodEdition } : {}),
-                        ...(clan ? { clan, secondaryTrait: clan } : {}),
-                      }
-                    : undefined;
-                handleCreateNewSheet(resolvedSys, identityInput);
-              }}
-              onCreateWizardSheet={handleCreateWizardSheet}
+              onNewSheet={handleNewSheet}
               onDuplicateSheet={(id) => void handleDuplicateHomeSheet(id)}
               onDeleteSheet={(id) => void handleDeleteHomeSheet(id)}
               onOpenImportExport={() => setModalMode('open')}

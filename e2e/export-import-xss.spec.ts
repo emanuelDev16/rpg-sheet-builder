@@ -20,10 +20,12 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
   }, testInfo) => {
     await page.goto('./');
 
-    await page.getByTestId('home-create-wod-v5').click();
-    await page.getByTestId('home-wod-mode-quick').click();
-    await page.getByTestId('home-wod-name-input').fill(XSS_PAYLOAD);
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-mode-quick').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill(XSS_PAYLOAD);
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     await page.getByTestId('tabnav-relmap-btn').click();
     await page.getByTestId('relmap-add-node-btn').click();
@@ -74,10 +76,12 @@ test.describe('Standalone HTML XSS defense and JSON export/import round-trip', (
     });
 
     await page.goto('./');
-    await page.getByTestId('home-create-wod-v5').click();
-    await page.getByTestId('home-wod-mode-quick').click();
-    await page.getByTestId('home-wod-name-input').fill('E2E RoundTrip Kindred');
-    await page.getByTestId('home-wod-submit-btn').click();
+    await page.getByTestId('new-sheet-btn').click();
+    await page.getByTestId('new-sheet-system-wod').click();
+    await page.getByTestId('new-sheet-wod-mode-quick').click();
+    await page.getByTestId('new-sheet-wod-edition-v5').click();
+    await page.getByTestId('new-sheet-name-input').fill('E2E RoundTrip Kindred');
+    await page.getByTestId('new-sheet-submit-btn').click();
 
     await page.getByTestId('topbar-menu-btn').click();
     await page.getByTestId('topbar-menu-save-btn').click();
