@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, use, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dices, X } from 'lucide-react';
 import {
   addCardToSheet,
@@ -60,7 +60,8 @@ import {
   WorkspaceState,
 } from './core/sheetModel';
 import { applyEndOfSession, type EndOfSessionOptions } from './core/wodSessionEnd';
-import { playDiceClatter } from './core/diceAudio';
+import { playDiceClatter, playDiceRollStart } from './core/diceAudio';
+import { buildDiceVisualEvent, type DiceVisualEvent } from './core/diceVisualEvent';
 import { applyConfirmedRevision, resolveKeepImportSheetId, useRoomSync } from './hooks/useRoomSync';
 import { useCampaignSync } from './hooks/useCampaignSync';
 import { isOnlineConfigured } from './core/online/supabaseClient';
@@ -133,6 +134,7 @@ const WodEndSessionModal = lazy(() =>
 const OnlineLobbyView = lazy(() => import('./components/online/OnlineLobbyView'));
 const VttBoardView = lazy(() => import('./components/vtt/VttBoardView'));
 const StorytellerNpcView = lazy(() => import('./components/storyteller/StorytellerNpcView'));
+const DiceRollCanvasOverlay = lazy(() => import('./components/dice/DiceRollCanvasOverlay'));
 
 function LazySectionFallback({ label }: { label: string }) {
   return (
@@ -489,9 +491,13 @@ function HydratedAppWorkspace({
     };
   }, []);
 
+  const localMutationSeqRef = useRef(0);
+  const lastSeenMutationSeqRef = useRef(0);
+
   const setSheet = (
     updater: CharacterSheetState | ((prev: CharacterSheetState) => CharacterSheetState),
   ) => {
+    localMutationSeqRef.current += 1;
     setWorkspace((prevWs) => {
       const sysId = prevWs.activeSystemId;
       const currentSheet =
@@ -622,6 +628,40 @@ function HydratedAppWorkspace({
     onOpenMobileSidebar: () => setMobileSidebarOpen(true),
     onRollPublished: campaignSync.publishRoll,
   });
+
+  const [activeDiceVisualEvent, setActiveDiceVisualEvent] = useState<DiceVisualEvent | null>(null);
+  const lastRollRef = useRef<{ sheetId: string | undefined; sysId: SystemId; logs: RollLogEntry[] } | null>(null);
+  const diceEventSeqRef = useRef(0);
+  const handleDismissDiceOverlay = useCallback(() => setActiveDiceVisualEvent(null), []);
+
+  useEffect(() => {
+    const prev = lastRollRef.current;
+    lastRollRef.current = { sheetId: sheet.id, sysId: activeSystemId, logs: sheet.rollLogs };
+    const isLocal = localMutationSeqRef.current !== lastSeenMutationSeqRef.current;
+    if (!isLocal || !prev || prev.sheetId !== sheet.id || prev.sysId !== activeSystemId || prev.logs === sheet.rollLogs) {
+      return;
+    }
+    const top = sheet.rollLogs[0];
+    const triggered = top && !prev.logs.some((l) => l.id === top.id)
+      ? top
+      : sheet.rollLogs.find((l) => {
+          const old = prev.logs.find((p) => p.id === l.id);
+          return Boolean(
+            old && old !== l && l.isWillpowerReroll &&
+              (!old.isWillpowerReroll || old.timestamp !== l.timestamp || old.total !== l.total),
+          );
+        });
+    if (!triggered) return;
+    const visual = buildDiceVisualEvent(triggered, activeSystemId);
+    if (!visual) return;
+    diceEventSeqRef.current += 1;
+    playDiceRollStart(visual.dice.length);
+    setActiveDiceVisualEvent({ ...visual, id: `${visual.id}:${diceEventSeqRef.current}` });
+  }, [sheet.id, activeSystemId, sheet.rollLogs]);
+
+  useEffect(() => {
+    lastSeenMutationSeqRef.current = localMutationSeqRef.current;
+  }, [workspace]);
 
   const isOfficialWod =
     systemAdapter.capabilities.supportsStructuredDossier &&
@@ -2623,6 +2663,17 @@ function HydratedAppWorkspace({
             t={t.t}
             onClose={() => setEndSessionOpen(false)}
             onConfirm={handleConfirmEndSession}
+          />
+        </Suspense>
+      )}
+      {activeDiceVisualEvent && (
+        <Suspense fallback={null}>
+          <DiceRollCanvasOverlay
+            event={activeDiceVisualEvent}
+            theme={theme}
+            diceAnimationEnabled={diceAnimationEnabled}
+            t={t.t}
+            onDismiss={handleDismissDiceOverlay}
           />
         </Suspense>
       )}

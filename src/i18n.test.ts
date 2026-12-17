@@ -265,6 +265,14 @@ describe('Strict i18n dictionary parity & fallback', () => {
       'TIRAR 1D10 EXPLOSIVO',
     );
     expect(localizeTableColumn('WEAPON', 'pt-BR')).toBe('ARMA');
+
+    expect(translate('pt-BR', 'diceOverlay.dismissAria')).toBe('Fechar resultado da rolagem');
+    expect(translate('en', 'diceOverlay.dismissAria')).toBe('Dismiss roll result');
+    expect(translate('es', 'diceOverlay.dismissAria')).toBe('Cerrar resultado de la tirada');
+    expect(translate('pt-BR', 'diceOverlay.badge.messyCritical')).toBe('CRÍTICO SANGRENTO');
+    expect(translate('en', 'diceOverlay.badge.messyCritical')).toBe('MESSY CRITICAL');
+    expect(translate('es', 'diceOverlay.badge.botch')).toBe('PIFIA');
+    expect(translate('en', 'diceOverlay.badge.nat20')).toBe('NAT 20');
   });
 
   it('provides localized VTT multisystem rules, range bands, conditions, and initiative across pt-BR, en, and es', () => {
