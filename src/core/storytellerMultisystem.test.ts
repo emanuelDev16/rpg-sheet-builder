@@ -116,13 +116,17 @@ describe('Storyteller Multisystem NPCs', () => {
       fc.property(
         fc.constantFrom<'dnd5e' | 'cyberpunk' | 'generic'>('dnd5e', 'cyberpunk', 'generic'),
         fc.integer({ min: 1, max: 120 }),
+        fc.integer({ min: 0, max: 120 }),
         fc.oneof(fc.integer({ min: -2000, max: 2000 }), fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY)),
-        (sys, healthMax, delta) => {
-          const npc = createNpcFromTemplate('mortal_security', { systemId: sys, healthMax });
+        (sys, healthMax, rawDmg, delta) => {
+          const initDmg = Math.min(rawDmg, healthMax);
+          const npc = createNpcFromTemplate('mortal_security', { systemId: sys, healthMax, healthSuperficial: initDmg });
           const next = applyNpcSimpleHpDelta(npc, delta);
+          const curHp = healthMax - initDmg;
+          const expectedHp = Number.isFinite(delta) ? Math.max(0, Math.min(healthMax, curHp + Math.round(delta))) : curHp;
           expect(next.healthAggravated).toBe(0);
-          expect(next.healthSuperficial).toBeGreaterThanOrEqual(0);
-          expect(next.healthSuperficial).toBeLessThanOrEqual(npc.healthMax);
+          expect(next.healthMax - next.healthSuperficial).toBe(expectedHp);
+          expect(npc.healthSuperficial).toBe(initDmg);
           expect(validateStorytellerNpc(next).valid).toBe(true);
         },
       ),
@@ -173,8 +177,10 @@ describe('Storyteller Multisystem NPCs', () => {
           { ...baseDnd, healthMax: bad },
           { ...baseDnd, systemStats: { dnd5e: { ac: bad } } },
           { ...baseDnd, systemStats: { dnd5e: { ac: 15, initBonus: bad } } },
+          { ...baseDnd, systemStats: { dnd5e: { ac: 15, attackBonus: bad } } },
           { ...baseCp, systemStats: { cyberpunk: { sp: bad } } },
           { ...baseCp, systemStats: { cyberpunk: { ref: bad } } },
+          { ...baseCp, systemStats: { cyberpunk: { combatBase: bad } } },
         ]) expect(validateStorytellerNpc(c).valid).toBe(false);
       }),
       FUZZ_OPTS,
@@ -196,9 +202,13 @@ describe('Storyteller Multisystem NPCs', () => {
           JSON.parse(JSON.stringify(baseDnd).replace('"ac":16', () => `"ac":16,${kv}`)),
           JSON.parse(JSON.stringify(baseCp).replace('"sp":11', () => `"sp":11,${kv}`)),
           JSON.parse(JSON.stringify(baseDnd).replace('"dnd5e":{', () => `${kv},"dnd5e":{`)),
-          JSON.parse(`{${kv},"id":"npc_p","name":"P"}`),
+          JSON.parse(JSON.stringify(baseDnd).replace('"id":', () => `${kv},"id":`)),
         ];
-        for (const t of targets) expect(validateStorytellerNpc(t).valid).toBe(false);
+        for (const t of targets) {
+          const res = validateStorytellerNpc(t);
+          expect(res.valid).toBe(false);
+          expect(res.errors[0]).toMatch(/Forbidden key/);
+        }
         expect(({} as Record<string, unknown>).polluted).toBeUndefined();
       }),
       FUZZ_OPTS,
