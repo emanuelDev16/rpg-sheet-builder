@@ -8,8 +8,10 @@ import type { DiceVisualEvent } from '../../core/diceVisualEvent';
 import type { TranslateFn } from '../../core/i18n';
 import { shouldEnableMotion } from '../../utils/motionPreferences';
 import type { ThemeMode } from '../../utils/theme';
-import { drawDiceSimulation } from './diceCanvasRenderer';
 import { DiceRollVerdictCard } from './DiceRollVerdictCard';
+import {
+  createDieSpinProfiles, drawDiceScene3D, type DieSpinProfile,
+} from './diceResinRenderer3d';
 
 export interface DiceRollCanvasOverlayProps {
   event: DiceVisualEvent | null; theme: ThemeMode; diceAnimationEnabled: boolean;
@@ -28,12 +30,13 @@ function syncCanvasSize(canvas: HTMLCanvasElement): { viewport: DiceViewport; dp
   return { viewport: { width, height }, dpr };
 }
 
-/** Lazy-loaded 2D canvas overlay with physics settle, E-Ink static fallback, and verdict card. */
+/** Lazy-loaded 3D sharp-edge resin canvas overlay with physics settle, E-Ink static fallback, and verdict card. */
 export default function DiceRollCanvasOverlay({
   event, theme, diceAnimationEnabled, t, onDismiss, speed = 'normal',
 }: DiceRollCanvasOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const simRef = useRef<DiceSimulation | null>(null);
+  const profilesRef = useRef<Map<string, DieSpinProfile>>(new Map());
   const stopRef = useRef<(() => void) | null>(null);
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
@@ -49,11 +52,11 @@ export default function DiceRollCanvasOverlay({
       const { viewport, dpr } = syncCanvasSize(canvas);
       sim.viewport = viewport;
       if (sim.done) settleDiceSimulation(sim);
-      drawDiceSimulation(ctx, sim, theme, dpr);
+      drawDiceScene3D(ctx, sim, theme, profilesRef.current, dpr, motionEnabled);
     });
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [theme]);
+  }, [theme, motionEnabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -74,7 +77,10 @@ export default function DiceRollCanvasOverlay({
     const { viewport, dpr } = syncCanvasSize(canvas);
     const ctx = canvas.getContext('2d');
     const sim = createDiceSimulation(event, viewport, speed);
+    const profiles = createDieSpinProfiles(event, speed);
     simRef.current = sim;
+    profilesRef.current = profiles;
+
     const finish = () => {
       if (cancelled) return;
       rafId = null; setSettledEventId(event.id);
@@ -82,14 +88,16 @@ export default function DiceRollCanvasOverlay({
       dismissTimer = setTimeout(() => { if (!cancelled) onDismissRef.current(); }, AUTO_DISMISS_MS);
     };
     if (!motionEnabled || sim.done) {
-      settleDiceSimulation(sim); if (ctx) drawDiceSimulation(ctx, sim, theme, dpr); finish();
+      settleDiceSimulation(sim);
+      if (ctx) drawDiceScene3D(ctx, sim, theme, profiles, dpr, motionEnabled);
+      finish();
     } else {
       setSettledEventId(null);
       const tick = (ts: number) => {
         if (cancelled) return;
         const dt = lastTs === null ? 16 : Math.min(100, Math.max(0, ts - lastTs));
         lastTs = ts; stepDiceSimulation(sim, dt);
-        if (ctx) drawDiceSimulation(ctx, sim, theme, dpr);
+        if (ctx) drawDiceScene3D(ctx, sim, theme, profiles, dpr, motionEnabled);
         if (sim.done) finish(); else rafId = requestAnimationFrame(tick);
       };
       rafId = requestAnimationFrame(tick);

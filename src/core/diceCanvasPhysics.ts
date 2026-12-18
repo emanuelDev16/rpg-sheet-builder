@@ -17,9 +17,9 @@ export interface DiceSimulation {
 }
 
 const DURATION_MS: Record<DiceSimSpeed, number> = { normal: 550, fast: 320 };
-const RESTITUTION = 0.38;
-const SETTLE_RATIO = 0.68;
-const SCRAMBLE_INTERVAL_MS = 64;
+const RESTITUTION = 0.36;
+const SETTLE_RATIO = 0.72;
+const SCRAMBLE_INTERVAL_MS = 68;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 const sanitizeViewport = (vp: DiceViewport): DiceViewport => ({
@@ -75,12 +75,12 @@ export function createDiceSimulation(
     const y = clamp(vp.height - radius - rng() * edgeY, radius, vp.height - radius);
     const targetX = clamp(vp.width * (0.5 + (rng() - 0.5) * 0.28), radius, vp.width - radius);
     const targetY = clamp(vp.height * (0.5 + (rng() - 0.5) * 0.24), radius, vp.height - radius);
-    const throwScale = (1000 / baseDuration) * (1.05 + rng() * 0.30);
+    const throwScale = (1000 / baseDuration) * (1.05 + rng() * 0.28);
     return {
       id: die.id, sides: die.sides, finalValue: die.finalValue,
       displayValue: 1 + (Math.floor(Math.abs(rng()) * die.sides) % die.sides),
       x, y, vx: (targetX - x) * throwScale, vy: (targetY - y) * throwScale,
-      angle: (rng() - 0.5) * Math.PI * 2, angularVelocity: (rng() < 0.5 ? -1 : 1) * (5.5 + rng() * 5),
+      angle: (rng() - 0.5) * Math.PI * 2, angularVelocity: (rng() < 0.5 ? -1 : 1) * (5.2 + rng() * 4.5),
       scaleZ: spawnDelayMs > 0 ? 0 : 1.18 + rng() * 0.14, radius, spawnDelayMs,
       spawned: spawnDelayMs === 0, settled: false,
       isHunger: Boolean(die.isHunger), isDiscarded: Boolean(die.isDiscarded), isExploded: Boolean(die.isExploded),
@@ -107,9 +107,9 @@ export function stepDiceSimulation(sim: DiceSimulation, dtMs: number): DiceSimul
       if (!b.spawned && sim.elapsedMs >= b.spawnDelayMs) {
         const base = sim.bodies.find((o) => o.spawned && !o.isExploded) ?? sim.bodies[0];
         const dirX = base.x > vp.width * 0.5 ? -1 : 1;
-        b.spawned = true; b.x = base.x; b.y = base.y; b.scaleZ = 1.28;
+        b.spawned = true; b.x = base.x; b.y = base.y; b.scaleZ = 1.26;
         b.vx = dirX * Math.max(180, vp.width * 0.38); b.vy = -Math.max(150, vp.height * 0.34);
-        b.angularVelocity = dirX * 9;
+        b.angularVelocity = dirX * 8.5;
       }
       if (!b.spawned) continue;
 
@@ -134,7 +134,7 @@ export function stepDiceSimulation(sim: DiceSimulation, dtMs: number): DiceSimul
         b.angle += b.angularVelocity * dt; b.angularVelocity *= damping;
         if (Math.hypot(b.vx, b.vy) + Math.abs(b.angularVelocity) * b.radius > 60) {
           b.scrambleAccumMs += subDtMs;
-          const stepMs = SCRAMBLE_INTERVAL_MS * (1 + arcRatio * 1.35);
+          const stepMs = SCRAMBLE_INTERVAL_MS * (1 + arcRatio * 1.4);
           while (b.scrambleAccumMs >= stepMs) {
             b.scrambleAccumMs -= stepMs;
             b.displayValue = (b.displayValue % b.sides) + 1;
@@ -142,7 +142,7 @@ export function stepDiceSimulation(sim: DiceSimulation, dtMs: number): DiceSimul
         }
       } else {
         b.scaleZ = 1; b.displayValue = b.finalValue;
-        const settleDamp = Math.pow(0.012, dt * 5.2);
+        const settleDamp = Math.pow(0.015, dt * 4.8);
         b.angle = Math.atan2(Math.sin(b.angle), Math.cos(b.angle)) * settleDamp;
         b.vx *= settleDamp; b.vy *= settleDamp; b.angularVelocity = 0;
       }
