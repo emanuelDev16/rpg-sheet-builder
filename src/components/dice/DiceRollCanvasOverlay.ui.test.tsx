@@ -15,10 +15,17 @@ interface CanvasSpy {
   fillTextCalls: string[];
   strokeCount: number;
   shadowBlurs: number[];
+  gradientCount: number;
+  ctx: CanvasRenderingContext2D;
 }
 
 function installCanvasSpy(): CanvasSpy {
-  const spy: CanvasSpy = { fillTextCalls: [], strokeCount: 0, shadowBlurs: [] };
+  const shadowStack: number[] = [];
+  const spy: CanvasSpy = { fillTextCalls: [], strokeCount: 0, shadowBlurs: [], gradientCount: 0, ctx: null as unknown as CanvasRenderingContext2D };
+  const makeGrad = () => {
+    spy.gradientCount += 1;
+    return { addColorStop: vi.fn() };
+  };
   const mockCtx = new Proxy(
     {
       shadowBlur: 0,
@@ -29,13 +36,18 @@ function installCanvasSpy(): CanvasSpy {
       fillStyle: '#000',
       strokeStyle: '#000',
       lineWidth: 1,
+      lineCap: 'butt',
       font: '12px monospace',
       textAlign: 'center',
       textBaseline: 'middle',
       setTransform: vi.fn(),
       clearRect: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
+      save: vi.fn(() => {
+        shadowStack.push(mockCtx.shadowBlur);
+      }),
+      restore: vi.fn(() => {
+        mockCtx.shadowBlur = shadowStack.pop() ?? 0;
+      }),
       translate: vi.fn(),
       rotate: vi.fn(),
       scale: vi.fn(),
@@ -43,6 +55,12 @@ function installCanvasSpy(): CanvasSpy {
       closePath: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      arc: vi.fn(),
+      clip: vi.fn(),
+      fillRect: vi.fn(),
+      createLinearGradient: vi.fn(makeGrad),
+      createRadialGradient: vi.fn(makeGrad),
       fill: vi.fn(() => {
         spy.shadowBlurs.push(mockCtx.shadowBlur);
       }),
@@ -56,6 +74,7 @@ function installCanvasSpy(): CanvasSpy {
     {},
   ) as unknown as CanvasRenderingContext2D;
 
+  spy.ctx = mockCtx;
   HTMLCanvasElement.prototype.getContext = vi.fn(() => mockCtx) as unknown as typeof origGetContext;
   return spy;
 }
@@ -136,6 +155,7 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     }
 
     expect(rafQueue.size).toBe(0);
+    expect(canvasSpy.gradientCount).toBeGreaterThan(0);
     expect(canvasSpy.shadowBlurs.some((b) => b > 0)).toBe(true);
     expect(impactSpy).toHaveBeenCalledTimes(1);
     expect(impactSpy).toHaveBeenCalledWith({ isCritical: true, isFumble: false });
@@ -261,6 +281,7 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     expect(canvasSpy.fillTextCalls).toContain('8');
     expect(canvasSpy.fillTextCalls).toContain('1');
     expect(canvasSpy.strokeCount).toBeGreaterThanOrEqual(3);
+    expect(canvasSpy.gradientCount).toBe(0);
     expect(canvasSpy.shadowBlurs.length).toBeGreaterThanOrEqual(2);
     expect(canvasSpy.shadowBlurs.every((b) => b === 0)).toBe(true);
 
@@ -292,5 +313,41 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
 
     fireEvent.click(card);
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders all 6 polyhedra (d4-d20), discarded/exploded flags, and restores shadowBlur in light theme', () => {
+    const canvasSpy = installCanvasSpy();
+    const polyEvent = makeEvent({
+      id: 'ev-poly',
+      systemId: 'dnd5e',
+      dice: [
+        { id: 'p4', sides: 4, finalValue: 4 },
+        { id: 'p6', sides: 6, finalValue: 6, isDiscarded: true },
+        { id: 'p8', sides: 8, finalValue: 8 },
+        { id: 'p10', sides: 10, finalValue: 10 },
+        { id: 'p12', sides: 12, finalValue: 12 },
+        { id: 'p20', sides: 20, finalValue: 20, isExploded: true },
+      ],
+      summaryText: 'all polyhedra',
+    });
+
+    render(
+      <LazyMotion features={domAnimation} strict>
+        <DiceRollCanvasOverlay
+          event={polyEvent}
+          theme="light"
+          diceAnimationEnabled={false}
+          t={t}
+          onDismiss={vi.fn()}
+        />
+      </LazyMotion>,
+    );
+
+    for (const v of ['4', '6', '8', '10', '12', '20']) {
+      expect(canvasSpy.fillTextCalls).toContain(v);
+    }
+    expect(canvasSpy.gradientCount).toBeGreaterThan(0);
+    expect(canvasSpy.shadowBlurs.some((b) => b > 0)).toBe(true);
+    expect(canvasSpy.ctx.shadowBlur).toBe(0);
   });
 });
