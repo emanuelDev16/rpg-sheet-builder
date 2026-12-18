@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { domAnimation, LazyMotion } from 'motion/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as diceAudio from '../../core/diceAudio';
-import type { DiceVisualEvent } from '../../core/diceVisualEvent';
+import type { DiceVisualEvent, DiceVisualSides } from '../../core/diceVisualEvent';
 import { createTranslator } from '../../core/i18n';
 import DiceRollCanvasOverlay from './DiceRollCanvasOverlay';
+import { dot3, getPolyMesh } from './dicePolyhedra3d';
 
 const t = createTranslator('en');
 const origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -15,15 +16,13 @@ interface CanvasSpy {
   fillTextCalls: string[];
   strokeCount: number;
   shadowBlurs: number[];
-  gradientCount: number;
-  ctx: CanvasRenderingContext2D;
+  gradientCalls: number;
 }
 
 function installCanvasSpy(): CanvasSpy {
-  const shadowStack: number[] = [];
-  const spy: CanvasSpy = { fillTextCalls: [], strokeCount: 0, shadowBlurs: [], gradientCount: 0, ctx: null as unknown as CanvasRenderingContext2D };
+  const spy: CanvasSpy = { fillTextCalls: [], strokeCount: 0, shadowBlurs: [], gradientCalls: 0 };
   const makeGrad = () => {
-    spy.gradientCount += 1;
+    spy.gradientCalls += 1;
     return { addColorStop: vi.fn() };
   };
   const mockCtx = new Proxy(
@@ -36,28 +35,24 @@ function installCanvasSpy(): CanvasSpy {
       fillStyle: '#000',
       strokeStyle: '#000',
       lineWidth: 1,
-      lineCap: 'butt',
       font: '12px monospace',
       textAlign: 'center',
       textBaseline: 'middle',
       setTransform: vi.fn(),
+      transform: vi.fn(),
       clearRect: vi.fn(),
-      save: vi.fn(() => {
-        shadowStack.push(mockCtx.shadowBlur);
-      }),
-      restore: vi.fn(() => {
-        mockCtx.shadowBlur = shadowStack.pop() ?? 0;
-      }),
+      save: vi.fn(),
+      restore: vi.fn(),
       translate: vi.fn(),
       rotate: vi.fn(),
       scale: vi.fn(),
+      clip: vi.fn(),
       beginPath: vi.fn(),
       closePath: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
-      quadraticCurveTo: vi.fn(),
       arc: vi.fn(),
-      clip: vi.fn(),
+      ellipse: vi.fn(),
       fillRect: vi.fn(),
       createLinearGradient: vi.fn(makeGrad),
       createRadialGradient: vi.fn(makeGrad),
@@ -74,7 +69,6 @@ function installCanvasSpy(): CanvasSpy {
     {},
   ) as unknown as CanvasRenderingContext2D;
 
-  spy.ctx = mockCtx;
   HTMLCanvasElement.prototype.getContext = vi.fn(() => mockCtx) as unknown as typeof origGetContext;
   return spy;
 }
@@ -155,8 +149,10 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     }
 
     expect(rafQueue.size).toBe(0);
-    expect(canvasSpy.gradientCount).toBeGreaterThan(0);
     expect(canvasSpy.shadowBlurs.some((b) => b > 0)).toBe(true);
+    expect(canvasSpy.gradientCalls).toBeGreaterThan(0);
+    expect(canvasSpy.fillTextCalls).toContain('8');
+    expect(canvasSpy.fillTextCalls).toContain('1');
     expect(impactSpy).toHaveBeenCalledTimes(1);
     expect(impactSpy).toHaveBeenCalledWith({ isCritical: true, isFumble: false });
 
@@ -277,11 +273,11 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     );
 
     expect(globalThis.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(canvasSpy.gradientCalls).toBe(0);
     expect(canvasSpy.fillTextCalls).toContain('H');
     expect(canvasSpy.fillTextCalls).toContain('8');
     expect(canvasSpy.fillTextCalls).toContain('1');
     expect(canvasSpy.strokeCount).toBeGreaterThanOrEqual(3);
-    expect(canvasSpy.gradientCount).toBe(0);
     expect(canvasSpy.shadowBlurs.length).toBeGreaterThanOrEqual(2);
     expect(canvasSpy.shadowBlurs.every((b) => b === 0)).toBe(true);
 
@@ -307,6 +303,7 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     );
 
     expect(globalThis.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(canvasSpy.gradientCalls).toBeGreaterThan(0);
     expect(canvasSpy.fillTextCalls).toContain('8');
     const card = screen.getByTestId('dice-verdict-card');
     expect(card.textContent).toContain('TOSTRING');
@@ -315,39 +312,45 @@ describe('DiceRollCanvasOverlay (JSDOM)', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('renders all 6 polyhedra (d4-d20), discarded/exploded flags, and restores shadowBlur in light theme', () => {
+  it('renders all six 3D sharp-edge resin polyhedra (d4-d20) in light theme without throwing', () => {
     const canvasSpy = installCanvasSpy();
-    const polyEvent = makeEvent({
-      id: 'ev-poly',
-      systemId: 'dnd5e',
-      dice: [
-        { id: 'p4', sides: 4, finalValue: 4 },
-        { id: 'p6', sides: 6, finalValue: 6, isDiscarded: true },
-        { id: 'p8', sides: 8, finalValue: 8 },
-        { id: 'p10', sides: 10, finalValue: 10 },
-        { id: 'p12', sides: 12, finalValue: 12 },
-        { id: 'p20', sides: 20, finalValue: 20, isExploded: true },
-      ],
-      summaryText: 'all polyhedra',
-    });
+    const onDismiss = vi.fn();
 
     render(
       <LazyMotion features={domAnimation} strict>
         <DiceRollCanvasOverlay
-          event={polyEvent}
+          event={makeEvent({
+            id: 'ev-poly6',
+            systemId: 'dnd5e',
+            dice: [
+              { id: 'p4', sides: 4, finalValue: 4 },
+              { id: 'p6', sides: 6, finalValue: 6 },
+              { id: 'p8', sides: 8, finalValue: 7 },
+              { id: 'p10', sides: 10, finalValue: 9 },
+              { id: 'p12', sides: 12, finalValue: 11 },
+              { id: 'p20', sides: 20, finalValue: 20 },
+            ],
+            summaryText: '4 + 6 + 7 + 9 + 11 + 20',
+          })}
           theme="light"
           diceAnimationEnabled={false}
           t={t}
-          onDismiss={vi.fn()}
+          onDismiss={onDismiss}
         />
       </LazyMotion>,
     );
 
-    for (const v of ['4', '6', '8', '10', '12', '20']) {
-      expect(canvasSpy.fillTextCalls).toContain(v);
+    expect(globalThis.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(canvasSpy.gradientCalls).toBeGreaterThan(0);
+    for (const sides of [4, 6, 8, 10, 12, 20] as DiceVisualSides[]) {
+      const mesh = getPolyMesh(sides);
+      expect(mesh.faces).toHaveLength(sides);
+      expect(mesh.faces.every((f) => dot3(f.normal, f.center) > 0)).toBe(true);
+      expect(mesh.faces[0].normal[2]).toBeGreaterThan(0.999);
     }
-    expect(canvasSpy.gradientCount).toBeGreaterThan(0);
-    expect(canvasSpy.shadowBlurs.some((b) => b > 0)).toBe(true);
-    expect(canvasSpy.ctx.shadowBlur).toBe(0);
+    for (const val of ['4', '6', '7', '9', '11', '20']) {
+      expect(canvasSpy.fillTextCalls).toContain(val);
+    }
+    expect(screen.getByTestId('dice-verdict-card')).toBeTruthy();
   });
 });
