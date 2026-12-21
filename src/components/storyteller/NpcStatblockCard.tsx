@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ChevronDown, Dices, MapPin, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Dices, MapPin, Pencil, Trash2 } from 'lucide-react';
 import type { TranslateFn, TranslationKey } from '../../core/i18n';
 import { nowIsoUtc } from '../../core/sheetTypes';
 import {
-  adjustNpcWillpower, applyNpcHealthDamage, maxHealthForSystem, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, STORYTELLER_NPC_TEMPLATES, type StorytellerNpc,
+  maxHealthForSystem, STORYTELLER_NPC_MAX_NOTES, STORYTELLER_NPC_MAX_POWERS, STORYTELLER_NPC_TEMPLATES, type StorytellerNpc,
 } from '../../core/storytellerNpcs';
+import { NpcSystemCombatBlock } from './NpcSystemCombatBlock';
 
 export type NpcPoolKind = 'physical' | 'social' | 'mental';
 
@@ -29,6 +30,21 @@ const makeDraft = (n: StorytellerNpc) => ({
   name: n.name, physicalPool: n.physicalPool, socialPool: n.socialPool, mentalPool: n.mentalPool,
   difficulty: n.difficulty, healthMax: n.healthMax, willpowerMax: n.willpowerMax, powers: n.powers.join(', '), notes: n.notes,
 });
+
+const getRollButtons = (npc: StorytellerNpc, t: TranslateFn): Array<{ kind: NpcPoolKind; label: string }> => {
+  if (npc.systemId === 'dnd5e' || npc.systemId === 'cyberpunk') {
+    return [
+      { kind: 'physical', label: t('storyteller.npc.rollAttack') },
+      { kind: 'social', label: t('storyteller.npc.rollInitiative') },
+      { kind: 'mental', label: t('storyteller.npc.rollDamage') },
+    ];
+  }
+  return [
+    { kind: 'physical', label: t('storyteller.npc.rollPhysical', { pool: npc.physicalPool }) },
+    { kind: 'social', label: t('storyteller.npc.rollSocial', { pool: npc.socialPool }) },
+    { kind: 'mental', label: t('storyteller.npc.rollMental', { pool: npc.mentalPool }) },
+  ];
+};
 
 export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUpdate, onDelete, onRollPool, onSendToVtt, sendingVtt = false }) => {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -58,14 +74,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
     if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
   };
 
-  const pools: Array<{ kind: NpcPoolKind; label: string }> = [
-    { kind: 'physical', label: t('storyteller.npc.rollPhysical', { pool: npc.physicalPool }) },
-    { kind: 'social', label: t('storyteller.npc.rollSocial', { pool: npc.socialPool }) },
-    { kind: 'mental', label: t('storyteller.npc.rollMental', { pool: npc.mentalPool }) },
-  ];
-  const canDecSup = npc.healthSuperficial > 0, canIncSup = npc.healthAggravated < npc.healthMax;
-  const canDecAgg = npc.healthAggravated > 0, canIncAgg = npc.healthAggravated < npc.healthMax;
-  const canDecWp = npc.willpowerSuperficial < npc.willpowerMax, canIncWp = npc.willpowerSuperficial > 0;
+  const pools = getRollButtons(npc, t);
 
   return (
     <article data-testid={`npc-card-${npc.id}`} className="gm-npc-card flex flex-col gap-3 p-3.5">
@@ -73,7 +82,9 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
             <span className="gm-npc-pill">{t(archetypeLabelKey as TranslationKey)}</span>
-            <span className="gm-npc-pill">{t('storyteller.npc.diffBadge', { diff: npc.difficulty })}</span>
+            {npc.systemId !== 'dnd5e' && npc.systemId !== 'cyberpunk' && (
+              <span className="gm-npc-pill">{t('storyteller.npc.diffBadge', { diff: npc.difficulty })}</span>
+            )}
           </div>
           <h3 className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--ink-primary)] break-words">{npc.name}</h3>
         </div>
@@ -86,18 +97,20 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
       </header>
       {editing ? (
         <div className="gm-npc-edit-panel flex flex-col gap-2 p-2.5">
-          <label className="gm-npc-field-label">{t('storyteller.npc.fieldName')}
-            <input type="text" maxLength={80} value={draft.name} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" /></label>
+          <label htmlFor={`npc-name-${npc.id}`} className="gm-npc-field-label">{t('storyteller.npc.fieldName')}</label>
+          <input id={`npc-name-${npc.id}`} type="text" maxLength={80} value={draft.name} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" />
           <div className="grid grid-cols-3 gap-1.5">
             {EDIT_NUM_FIELDS.map(([key, labelKey, min, max]) => (
-              <label key={key} className="gm-npc-field-label">{t(labelKey)}
-                <input type="number" min={min} max={key === 'healthMax' ? maxHpCap : max} value={draft[key]} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, [key]: Number(e.target.value) }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" /></label>
+              <div key={key} className="flex flex-col gap-0.5">
+                <label htmlFor={`npc-${key}-${npc.id}`} className="gm-npc-field-label">{t(labelKey)}</label>
+                <input id={`npc-${key}-${npc.id}`} type="number" min={min} max={key === 'healthMax' ? maxHpCap : max} value={draft[key]} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, [key]: Number(e.target.value) }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" />
+              </div>
             ))}
           </div>
-          <label className="gm-npc-field-label">{t('storyteller.npc.fieldPowers')}
-            <input type="text" value={draft.powers} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, powers: e.target.value }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" /></label>
-          <label className="gm-npc-field-label">{t('storyteller.npc.fieldNotes')}
-            <textarea rows={2} maxLength={STORYTELLER_NPC_MAX_NOTES} value={draft.notes} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} className="gm-npc-textarea mobile-touch-input w-full" /></label>
+          <label htmlFor={`npc-powers-${npc.id}`} className="gm-npc-field-label">{t('storyteller.npc.fieldPowers')}</label>
+          <input id={`npc-powers-${npc.id}`} type="text" value={draft.powers} onKeyDown={onEditKeyDown} onChange={(e) => setDraft((d) => ({ ...d, powers: e.target.value }))} className="gm-npc-input mobile-touch-input w-full min-h-[36px]" />
+          <label htmlFor={`npc-notes-${npc.id}`} className="gm-npc-field-label">{t('storyteller.npc.fieldNotes')}</label>
+          <textarea id={`npc-notes-${npc.id}`} rows={2} maxLength={STORYTELLER_NPC_MAX_NOTES} value={draft.notes} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} className="gm-npc-textarea mobile-touch-input w-full" />
           <div className="flex justify-end gap-1.5">
             <button type="button" onClick={() => setEditing(false)} className="gm-npc-btn gm-npc-btn--secondary min-h-[36px] px-3">{t('storyteller.npc.cancelBtn')}</button>
             <button type="button" data-testid={`npc-save-${npc.id}`} onClick={commitEdit} className="gm-npc-btn gm-npc-btn--active min-h-[36px] px-3">{t('storyteller.npc.saveBtn')}</button>
@@ -113,48 +126,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, t, onUp
               </button>
             ))}
           </div>
-          <div className="gm-npc-track flex flex-col gap-2 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono-tech text-[11px] font-bold uppercase text-[var(--ink-primary)]">{t('storyteller.npc.healthLabel')}</span>
-              {npc.healthMax > 20 ? (
-                <span data-testid={`npc-hp-val-${npc.id}`} className="font-mono-tech text-xs font-bold tabular-nums">{Math.max(0, npc.healthMax - npc.healthAggravated - npc.healthSuperficial)}/{npc.healthMax}</span>
-              ) : (
-                <div className="flex items-center gap-1" aria-hidden="true">
-                  {Array.from({ length: npc.healthMax }, (_, i) => (
-                    <span key={i} className={`gm-npc-pip ${i < npc.healthAggravated ? 'gm-npc-pip--agg' : i < npc.healthAggravated + npc.healthSuperficial ? 'gm-npc-pip--sup' : 'gm-npc-pip--ok'}`} />
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1">
-                <span className="font-mono-tech text-[10px] font-bold text-[var(--ink-secondary)]">{t('storyteller.npc.supShort')}</span>
-                <button type="button" data-testid={`npc-hp-sup-dec-${npc.id}`} aria-label={t('storyteller.npc.decSupAria', { name: npc.name })} aria-disabled={!canDecSup}
-                  onClick={() => { if (canDecSup) onUpdate(applyNpcHealthDamage(npc, 'superficial', -1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Minus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-                <span data-testid={`npc-hp-sup-val-${npc.id}`} className="font-mono-tech text-xs font-bold tabular-nums min-w-[1.5ch] text-center">{npc.healthSuperficial}</span>
-                <button type="button" data-testid={`npc-hp-sup-inc-${npc.id}`} aria-label={t('storyteller.npc.incSupAria', { name: npc.name })} aria-disabled={!canIncSup}
-                  onClick={() => { if (canIncSup) onUpdate(applyNpcHealthDamage(npc, 'superficial', 1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Plus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-              </div>
-              <div className="flex items-center gap-1">
-                <span className="font-mono-tech text-[10px] font-bold text-[var(--accent-danger)]">{t('storyteller.npc.aggShort')}</span>
-                <button type="button" data-testid={`npc-hp-agg-dec-${npc.id}`} aria-label={t('storyteller.npc.decAggAria', { name: npc.name })} aria-disabled={!canDecAgg}
-                  onClick={() => { if (canDecAgg) onUpdate(applyNpcHealthDamage(npc, 'aggravated', -1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Minus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-                <span data-testid={`npc-hp-agg-val-${npc.id}`} className="font-mono-tech text-xs font-bold tabular-nums min-w-[1.5ch] text-center">{npc.healthAggravated}</span>
-                <button type="button" data-testid={`npc-hp-agg-inc-${npc.id}`} aria-label={t('storyteller.npc.incAggAria', { name: npc.name })} aria-disabled={!canIncAgg}
-                  onClick={() => { if (canIncAgg) onUpdate(applyNpcHealthDamage(npc, 'aggravated', 1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Plus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-subtle)]">
-              <span className="font-mono-tech text-[11px] font-bold uppercase text-[var(--ink-primary)]">{t('storyteller.npc.willpowerLabel')}</span>
-              <div className="flex items-center gap-1">
-                <button type="button" data-testid={`npc-wp-dec-${npc.id}`} aria-label={t('storyteller.npc.incWpAria', { name: npc.name })} aria-disabled={!canDecWp}
-                  onClick={() => { if (canDecWp) onUpdate(adjustNpcWillpower(npc, 1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Minus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-                <span data-testid={`npc-wp-val-${npc.id}`} className="font-mono-tech text-xs font-bold tabular-nums min-w-[3ch] text-center">{npc.willpowerMax - npc.willpowerSuperficial}/{npc.willpowerMax}</span>
-                <button type="button" data-testid={`npc-wp-inc-${npc.id}`} aria-label={t('storyteller.npc.decWpAria', { name: npc.name })} aria-disabled={!canIncWp}
-                  onClick={() => { if (canIncWp) onUpdate(adjustNpcWillpower(npc, -1)); }} className="gm-npc-stepper min-h-[36px] min-w-[36px]"><Plus className="w-3.5 h-3.5" aria-hidden="true" /></button>
-              </div>
-            </div>
-          </div>
+          <NpcSystemCombatBlock npc={npc} t={t} onUpdate={onUpdate} />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button type="button" data-testid={`npc-details-toggle-${npc.id}`} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((v) => !v)}
               className="gm-npc-btn gm-npc-btn--secondary min-h-[36px] px-2.5 flex items-center gap-1">
