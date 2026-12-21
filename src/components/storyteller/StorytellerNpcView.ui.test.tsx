@@ -244,4 +244,107 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
     });
     expect(screen.getByTestId('npc-hp-val-npc_dnd_ui').textContent).toBe('52/52');
   });
+
+  it('initializes system filter from activeSystem/activeRulePreset, filters starter templates, and spawns system custom NPCs', async () => {
+    const store = makeMemoryStore();
+    render(
+      <StorytellerNpcView
+        t={t}
+        activeSystem="wod"
+        activeRulePreset="storyteller-v20"
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    expect(screen.getByTestId('gm-sys-filter-wod-v20').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-v20_bruiser')).toBeTruthy();
+    expect(screen.queryByTestId('gm-spawn-dnd_guard')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('gm-spawn-custom'));
+    fireEvent.click(screen.getByTestId('gm-sys-filter-dnd5e'));
+    expect(screen.getByTestId('gm-sys-filter-dnd5e').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-dnd_guard')).toBeTruthy();
+    expect(screen.queryByTestId('gm-spawn-v20_bruiser')).toBeNull();
+    fireEvent.click(screen.getByTestId('gm-spawn-custom'));
+
+    fireEvent.click(screen.getByTestId('gm-sys-filter-cyberpunk'));
+    expect(screen.getByTestId('gm-spawn-cp_corp_sec')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('gm-spawn-custom'));
+
+    await waitFor(async () => {
+      const saved = await store.list();
+      expect(saved.map((n) => n.systemId).sort()).toEqual(['cyberpunk', 'dnd5e', 'wod-v20']);
+    });
+  });
+
+  it('renders combat blocks, steppers, roll labels, edits, and legacy/generic hydration accurately', async () => {
+    const legacyWod: StorytellerNpc = {
+      id: 'npc_legacy', name: 'Old Prince', archetype: 'vampire_neonate', systemId: 'wod',
+      physicalPool: 5, socialPool: 6, mentalPool: 5, healthMax: 7, healthSuperficial: 0,
+      healthAggravated: 0, willpowerMax: 6, willpowerSuperficial: 0, difficulty: 4,
+      powers: [], notes: '', updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const badFormulaDnd = createNpcFromTemplate('dnd_guard', { id: 'npc_dnd_bad', name: 'Bandit', healthMax: 30 });
+    badFormulaDnd.systemStats = { dnd5e: { ac: 12, cr: '1/2', initBonus: 1, attackBonus: 3, damageFormula: 'bad!' } };
+    const cpNpc = createNpcFromTemplate('cp_corp_sec', { id: 'npc_cp', name: 'Arasaka Guard' });
+    const genericNpc = createNpcFromTemplate('mortal_security', { id: 'npc_gen', name: 'Generic Foe', systemId: 'generic', healthMax: 40 });
+    const store = makeMemoryStore([legacyWod, badFormulaDnd, cpNpc, genericNpc]);
+    const onNpcRoll = vi.fn();
+
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={onNpcRoll}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    const legacyBlock = await screen.findByTestId('npc-combat-block-npc_legacy');
+    expect(legacyBlock.getAttribute('data-combat-mode')).toBe('wod-v5');
+    expect(screen.getByTestId('npc-card-npc_gen').textContent).toContain('Generic');
+
+    const dndBlock = screen.getByTestId('npc-combat-block-npc_dnd_bad');
+    expect(dndBlock.getAttribute('data-combat-mode')).toBe('dnd5e');
+    expect(dndBlock.textContent).toContain('AC 12');
+    const dndAtk = screen.getByTestId('npc-roll-physical-npc_dnd_bad');
+    expect(dndAtk.textContent).toBe('ATTACK');
+    expect(dndAtk.getAttribute('aria-label')?.startsWith('ATTACK')).toBe(true);
+    fireEvent.click(screen.getByTestId('npc-hp-inc-npc_dnd_bad'));
+    expect(screen.getByTestId('npc-hp-inc-npc_dnd_bad').getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByTestId('npc-hp-dec-npc_dnd_bad'));
+    expect(screen.getByTestId('npc-hp-val-npc_dnd_bad').textContent).toBe('29/30');
+
+    // Editing drops previously corrupted damageFormula so save succeeds instead of rolling back
+    fireEvent.click(screen.getByTestId('npc-edit-npc_dnd_bad'));
+    fireEvent.change(screen.getByLabelText('AC'), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText('CR'), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('npc-save-npc_dnd_bad'));
+    await waitFor(async () => {
+      const saved = (await store.list()).find((n) => n.id === 'npc_dnd_bad');
+      expect(saved?.systemStats?.dnd5e?.ac).toBe(15);
+      expect(saved?.systemStats?.dnd5e?.cr).toBe('1');
+      expect(saved?.systemStats?.dnd5e?.damageFormula).toBeUndefined();
+    });
+
+    const cpBlock = screen.getByTestId('npc-combat-block-npc_cp');
+    expect(cpBlock.getAttribute('data-combat-mode')).toBe('cyberpunk');
+    expect(cpBlock.textContent).toContain('SP 11');
+    expect(cpBlock.textContent).toContain('REF 6');
+    expect(cpBlock.textContent).toContain('COMBAT BASE 12');
+    fireEvent.click(screen.getByTestId('npc-edit-npc_cp'));
+    fireEvent.change(screen.getByLabelText('SP'), { target: { value: '13' } });
+    fireEvent.click(screen.getByTestId('npc-save-npc_cp'));
+    await waitFor(async () => {
+      const saved = (await store.list()).find((n) => n.id === 'npc_cp');
+      expect(saved?.systemStats?.cyberpunk?.sp).toBe(13);
+    });
+    expect(screen.getByTestId('npc-card-npc_gen').querySelector('input')).toBeNull();
+    fireEvent.click(screen.getByTestId('npc-edit-npc_gen'));
+    expect(screen.getByLabelText('Max Health').getAttribute('max')).toBe('999');
+  });
 });
