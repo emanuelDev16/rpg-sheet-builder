@@ -86,7 +86,9 @@ export const StorytellerNpcView: React.FC<StorytellerNpcViewProps> = ({
   const handleDelete = (id: string) => { setNpcs((prev) => prev.filter((item) => item.id !== id)); void store.remove(id); };
   const handleRoll = (npc: StorytellerNpc, kind: NpcPoolKind) => {
     const res = onNpcRoll(npc, kind);
-    if (res) setStatusMessage(`${npc.name} · ${t('storyteller.npc.lastRollBadge', { total: res.total, dice: res.rolls.join(', ') })}`);
+    if (!res) return;
+    const isWod = npc.systemId === 'wod' || npc.systemId === 'wod-v5' || npc.systemId === 'wod-v20';
+    setStatusMessage(`${npc.name} · ${t(isWod ? 'storyteller.npc.lastRollBadge' : 'storyteller.npc.lastRollNumericBadge', { total: res.total, dice: res.rolls.join(', ') })}`);
   };
   const handleSendVtt = async (npc: StorytellerNpc) => {
     setSendingId(npc.id);
