@@ -481,10 +481,10 @@ describe('Track 2 Storyteller Kit Core', () => {
 
     const corpSec = createNpcFromTemplate('cp_corp_sec');
     expect(resolveNpcQuickRoll(corpSec, 'attack', () => 0.99)).toMatchObject({
-      ok: true, rolls: [10], total: 22, isCritical: false, isFumble: false, isPoolRoll: false,
+      ok: true, rolls: [10, 10], total: 32, isCritical: true, isFumble: false, isPoolRoll: false,
     });
     expect(resolveNpcQuickRoll(corpSec, 'attack', () => 0)).toMatchObject({
-      ok: true, rolls: [1], total: 13, isCritical: false, isFumble: false,
+      ok: true, rolls: [1, 1], total: 12, isCritical: false, isFumble: true, isPoolRoll: false,
     });
     expect(resolveNpcQuickRoll(corpSec, 'initiative', () => 0.99)).toMatchObject({
       ok: true, rolls: [10], total: 16, isCritical: false, isFumble: false,

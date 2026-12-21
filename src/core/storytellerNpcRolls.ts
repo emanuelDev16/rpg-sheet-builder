@@ -1,3 +1,4 @@
+import { rollExplodingD10Check } from './cyberpunkRules.ts';
 import { formatSignedMod, rollD20Check } from './dnd5eRules.ts';
 import { MAX_DICE_COUNT, MAX_DICE_SIDES, rollDiceExpression, type DiceRollResult } from './formula.ts';
 import { nowIsoUtc } from './sheetTypes.ts';
@@ -107,9 +108,31 @@ export function resolveNpcQuickRoll(
     const bonus = resolvedKind === 'attack'
       ? clampInt(safeInt(npc.systemStats?.cyberpunk?.combatBase, 0), 0, 25)
       : clampInt(safeInt(npc.systemStats?.cyberpunk?.ref, 0), 0, 10);
+    const labelKey = resolvedKind === 'attack' ? 'storyteller.npc.rollAttack' : 'storyteller.npc.rollInitiative';
+    if (resolvedKind === 'attack') {
+      const res = rollExplodingD10Check({ stat: bonus, rng: safeRng });
+      const rolls = res.explosionDie !== null ? [res.baseDie, res.explosionDie] : [res.baseDie];
+      const dieText = res.explosionKind === 'crit'
+        ? `1d10[${res.baseDie}]+1d10[${res.explosionDie}]`
+        : res.explosionKind === 'fumble'
+          ? `1d10[${res.baseDie}]-1d10[${res.explosionDie}]`
+          : `1d10[${res.baseDie}]`;
+      return {
+        ok: true,
+        systemId: npc.systemId,
+        kind: resolvedKind,
+        labelKey,
+        formula: formatDieFormula('1d10', bonus),
+        rolls,
+        total: res.total,
+        breakdown: bonus === 0 ? `${dieText} → ${res.total}` : `${dieText} ${formatSignedMod(bonus)} → ${res.total}`,
+        isCritical: res.explosionKind === 'crit',
+        isFumble: res.explosionKind === 'fumble',
+        isPoolRoll: false,
+      };
+    }
     const die = Math.floor(safeRng() * 10) + 1;
     const total = die + bonus;
-    const labelKey = resolvedKind === 'attack' ? 'storyteller.npc.rollAttack' : 'storyteller.npc.rollInitiative';
     return {
       ok: true,
       systemId: npc.systemId,

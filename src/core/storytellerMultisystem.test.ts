@@ -95,8 +95,9 @@ describe('Storyteller Multisystem NPCs', () => {
     expect(resolveNpcQuickRoll({ ...guard, systemStats: { dnd5e: { ac: 16, damageFormula: 'bad' } } }, 'damage', () => 0.5)).toMatchObject({ ok: true, rolls: [3], total: 3 });
 
     const corp = createNpcFromTemplate('cp_corp_sec');
-    expect(resolveNpcQuickRoll(corp, 'attack', () => 0.99)).toMatchObject({ ok: true, formula: '1d10 + 12', rolls: [10], total: 22, isCritical: false, isFumble: false, isPoolRoll: false });
-    expect(resolveNpcQuickRoll(corp, 'attack', () => 0)).toMatchObject({ ok: true, rolls: [1], total: 13, isCritical: false, isFumble: false, isPoolRoll: false });
+    expect(resolveNpcQuickRoll(corp, 'attack', () => 0.99)).toMatchObject({ ok: true, formula: '1d10 + 12', rolls: [10, 10], total: 32, isCritical: true, isFumble: false, isPoolRoll: false });
+    expect(resolveNpcQuickRoll(corp, 'attack', () => 0)).toMatchObject({ ok: true, rolls: [1, 1], total: 12, isCritical: false, isFumble: true, isPoolRoll: false });
+    expect(resolveNpcQuickRoll(corp, 'attack', () => 0.5)).toMatchObject({ ok: true, rolls: [6], total: 18, isCritical: false, isFumble: false, isPoolRoll: false });
     expect(resolveNpcQuickRoll(corp, 'initiative', () => 0.99)).toMatchObject({ rolls: [10], total: 16, isCritical: false });
     expect(resolveNpcQuickRoll(corp, 'initiative', () => 0)).toMatchObject({ rolls: [1], total: 7, isFumble: false });
     expect(resolveNpcQuickRoll(corp, 'damage', () => 0.5)).toMatchObject({ ok: true, rolls: [4, 4, 4], total: 12 });

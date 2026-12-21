@@ -67,7 +67,7 @@ import { useCampaignSync } from './hooks/useCampaignSync';
 import { isOnlineConfigured } from './core/online/supabaseClient';
 import { getV5BloodSurgeBonus, rollDiceExpression } from './core/formula';
 import type { StorytellerNpc } from './core/storytellerNpcs';
-import type { NpcPoolKind } from './components/storyteller/NpcStatblockCard';
+import { resolveNpcQuickRoll, type NpcQuickRollKind } from './core/storytellerNpcRolls';
 import { normalizeDnd5eState } from './core/dnd5eRules';
 import { normalizeCyberpunkState } from './core/cyberpunkRules';
 import { getSystemAdapter } from './core/systems/registry';
@@ -1386,26 +1386,17 @@ function HydratedAppWorkspace({
     triggerFlash(t.t('wod.endSession.appliedFlash', { xp: res.xpAwarded, wp: res.willpowerHealed }));
   };
 
-  const handleNpcRoll = (npc: StorytellerNpc, kind: NpcPoolKind) => {
-    const pool = kind === 'physical' ? npc.physicalPool : kind === 'social' ? npc.socialPool : npc.mentalPool;
-    const poolLabelKey =
-      kind === 'physical'
-        ? 'storyteller.npc.rollPhysical'
-        : kind === 'social'
-          ? 'storyteller.npc.rollSocial'
-          : 'storyteller.npc.rollMental';
-    const poolLabel = t.t(poolLabelKey, { pool });
-    const res = rollDiceExpression(`${pool}d10`, {}, Math.random, {
-      difficulty: npc.difficulty,
-      rulePreset: 'vampire-v5',
-      hungerDice: 0,
-    });
+  const handleNpcRoll = (npc: StorytellerNpc, kind: NpcQuickRollKind) => {
+    const res = resolveNpcQuickRoll(npc, kind);
+    const pool = res.kind === 'physical' ? npc.physicalPool : res.kind === 'social' ? npc.socialPool : npc.mentalPool;
+    const poolLabel = t.t(res.labelKey as Parameters<typeof t.t>[0], { pool });
+    const isD20Check = !res.isPoolRoll && res.formula.startsWith('1d20') && res.rolls.length > 0;
     const entry: RollLogEntry = {
       id: `log_npc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       timestamp: nowTimeString(),
       label: `${npc.name} · ${poolLabel}`.slice(0, 120),
       total: res.total,
-      formula: res.resolvedExpression,
+      formula: res.formula,
       breakdown: res.breakdown,
       rolls: res.rolls,
       difficulty: res.difficulty,
@@ -1414,16 +1405,23 @@ function HydratedAppWorkspace({
       margin: res.margin,
       isCritical: res.isCritical,
       isFumble: res.isFumble,
-      isPoolRoll: true,
-      rulePreset: 'vampire-v5',
-      hungerDice: 0,
+      isPoolRoll: res.isPoolRoll,
+      rulePreset: res.rulePreset,
+      ...(res.rulePreset === 'vampire-v5' ? { hungerDice: 0 } : {}),
+      ...(isD20Check ? { d20Mode: 'normal' as const, d20Dice: res.rolls, d20Kept: res.rolls[0] } : {}),
       critPairsCount: res.critPairsCount,
     };
-    playDiceClatter({ diceCount: res.rolls.length || 1, isCritical: Boolean(res.isCritical), isFumble: Boolean(res.isFumble) });
+    playDiceClatter({ diceCount: res.rolls.length || 1, isCritical: res.isCritical, isFumble: res.isFumble });
     showMobileToastWithTimeout(entry);
     setSheet((prev) => ({ ...prev, rollLogs: [entry, ...prev.rollLogs].slice(0, 30) }));
     campaignSync.publishRoll(entry);
-    triggerFlash(t.t('storyteller.npc.rolledFlash', { name: npc.name, pool: poolLabel, total: res.total }));
+    triggerFlash(
+      t.t(res.isPoolRoll ? 'storyteller.npc.rolledFlash' : 'storyteller.npc.rolledNumericFlash', {
+        name: npc.name,
+        pool: poolLabel,
+        total: res.total,
+      }),
+    );
     return { total: res.total, rolls: res.rolls };
   };
 
@@ -1828,6 +1826,8 @@ function HydratedAppWorkspace({
         <Suspense fallback={<LazySectionFallback label={t.t('storyteller.loading')} />}>
           <StorytellerNpcView
             t={t.t}
+            activeSystem={systemAdapter.id}
+            activeRulePreset={rulePreset}
             onBackToSheet={() => setActiveView('sheet')}
             onNpcRoll={handleNpcRoll}
             onSendNpcToVtt={handleSendNpcToVtt}
