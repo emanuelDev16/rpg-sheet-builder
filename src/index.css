@@ -4385,7 +4385,7 @@ select.vtt-input option {
 
 .gm-npc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 12px;
 }
 
@@ -4397,16 +4397,31 @@ select.vtt-input option {
   border-radius: var(--radius-card);
 }
 
+.gm-npc-track[data-combat-mode] {
+  border-left: 3px solid var(--accent-primary);
+}
+
 .gm-npc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1.25;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   text-transform: uppercase;
   padding: 2px 6px;
   background-color: var(--bg-strip);
   color: var(--ink-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-pill);
+}
+
+.gm-npc-card header .gm-npc-pill:nth-child(2) {
+  background-color: var(--accent-wine-soft);
+  color: var(--ink-primary);
+  border-color: var(--accent-primary);
 }
 
 .gm-npc-btn,
@@ -4425,10 +4440,23 @@ select.vtt-input option {
   transition: background-color 120ms ease, color 120ms ease;
 }
 
+.gm-npc-stepper {
+  min-width: 36px;
+}
+
+.gm-npc-btn[aria-pressed="true"] {
+  box-shadow: var(--shadow-btn);
+}
+
 .gm-npc-btn--active,
 .gm-npc-btn--roll {
   background-color: var(--accent-primary);
   color: var(--accent-contrast);
+}
+
+.gm-npc-btn--active:hover:not([aria-disabled="true"]),
+.gm-npc-btn--roll:hover:not([aria-disabled="true"]) {
+  background-color: var(--accent-hover);
 }
 
 .gm-npc-btn--secondary,
@@ -4437,7 +4465,7 @@ select.vtt-input option {
   color: var(--ink-primary);
 }
 
-.gm-npc-btn--secondary:hover,
+.gm-npc-btn--secondary:hover:not([aria-disabled="true"]),
 .gm-npc-stepper:hover:not([aria-disabled="true"]) {
   background-color: var(--bg-hover);
 }
@@ -4496,7 +4524,10 @@ select.vtt-input option {
 
 @media (max-width: 767px) {
   .gm-npc-input,
-  .gm-npc-textarea {
+  .gm-npc-textarea,
+  .gm-npc-shell input,
+  .gm-npc-shell select,
+  .gm-npc-shell textarea {
     font-size: 16px;
   }
 }
@@ -4525,6 +4556,31 @@ select.vtt-input option {
   background-image: none !important;
   transition: none !important;
   animation: none !important;
+  transform: none !important;
+}
+
+[data-theme="eink"] .gm-npc-shell .tabular-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="eink"] .gm-npc-track[data-combat-mode] {
+  border: var(--border-width) solid var(--border-color);
+}
+
+[data-theme="eink"] .gm-npc-card header .gm-npc-pill:nth-child(2),
+[data-theme="eink"] .gm-npc-btn--active,
+[data-theme="eink"] .gm-npc-btn--roll,
+[data-theme="eink"] .gm-npc-btn[aria-pressed="true"] {
+  background-color: var(--ink-primary);
+  color: var(--bg-card);
+  border-color: var(--ink-primary);
+}
+
+[data-theme="eink"] .gm-npc-btn--danger {
+  background-color: var(--bg-strip);
+  color: var(--ink-primary);
+  border-color: var(--ink-primary);
 }
 
 @media (forced-colors: active) {
@@ -4534,6 +4590,7 @@ select.vtt-input option {
   .gm-npc-track,
   .gm-npc-edit-panel,
   .gm-npc-details,
+  .gm-npc-pill,
   .gm-npc-input,
   .gm-npc-textarea,
   .gm-npc-status,
@@ -4546,10 +4603,27 @@ select.vtt-input option {
     border: 1px solid ButtonText !important;
   }
 
+  .gm-npc-btn[aria-pressed="true"],
+  .gm-npc-btn--active,
+  .gm-npc-btn--roll {
+    background-color: Highlight !important;
+    color: HighlightText !important;
+    border: 1px solid Highlight !important;
+    forced-color-adjust: none;
+  }
+
+  .gm-npc-pip--sup,
+  .gm-npc-pip--agg {
+    background-color: Highlight !important;
+    forced-color-adjust: none;
+  }
+
   .gm-npc-btn[aria-disabled="true"],
   .gm-npc-stepper[aria-disabled="true"] {
+    opacity: 1 !important;
     color: GrayText !important;
     border-color: GrayText !important;
+    background-color: Canvas !important;
   }
 }
 
