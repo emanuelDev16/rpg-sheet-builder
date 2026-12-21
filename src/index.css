@@ -4397,14 +4397,8 @@ select.vtt-input option {
   border-radius: var(--radius-card);
 }
 
-.gm-npc-track[data-combat-mode="dnd5e"],
-.gm-npc-track[data-combat-mode="cyberpunk"] {
+.gm-npc-track[data-combat-mode] {
   border-left: 3px solid var(--accent-primary);
-}
-
-.gm-npc-track[data-combat-mode="wod-v5"],
-.gm-npc-track[data-combat-mode="wod-v20"] {
-  border-left: 3px solid var(--accent-wine);
 }
 
 .gm-npc-pill {
@@ -4471,7 +4465,7 @@ select.vtt-input option {
   color: var(--ink-primary);
 }
 
-.gm-npc-btn--secondary:hover,
+.gm-npc-btn--secondary:hover:not([aria-disabled="true"]),
 .gm-npc-stepper:hover:not([aria-disabled="true"]) {
   background-color: var(--bg-hover);
 }
@@ -4485,12 +4479,6 @@ select.vtt-input option {
 .gm-npc-stepper[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.gm-npc-btn[aria-disabled="true"]:hover,
-.gm-npc-stepper[aria-disabled="true"]:hover {
-  box-shadow: none;
-  transform: none;
 }
 
 .gm-npc-pip {
@@ -4524,7 +4512,6 @@ select.vtt-input option {
 }
 
 .gm-npc-input,
-.gm-npc-select,
 .gm-npc-textarea {
   min-height: 36px;
   padding: 6px 10px;
@@ -4537,7 +4524,6 @@ select.vtt-input option {
 
 @media (max-width: 767px) {
   .gm-npc-input,
-  .gm-npc-select,
   .gm-npc-textarea,
   .gm-npc-shell input,
   .gm-npc-shell select,
@@ -4559,7 +4545,6 @@ select.vtt-input option {
 .gm-npc-btn:focus-visible,
 .gm-npc-stepper:focus-visible,
 .gm-npc-input:focus-visible,
-.gm-npc-select:focus-visible,
 .gm-npc-textarea:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
@@ -4607,7 +4592,6 @@ select.vtt-input option {
   .gm-npc-details,
   .gm-npc-pill,
   .gm-npc-input,
-  .gm-npc-select,
   .gm-npc-textarea,
   .gm-npc-status,
   .gm-npc-pip {
@@ -4636,6 +4620,7 @@ select.vtt-input option {
 
   .gm-npc-btn[aria-disabled="true"],
   .gm-npc-stepper[aria-disabled="true"] {
+    opacity: 1 !important;
     color: GrayText !important;
     border-color: GrayText !important;
     background-color: Canvas !important;
