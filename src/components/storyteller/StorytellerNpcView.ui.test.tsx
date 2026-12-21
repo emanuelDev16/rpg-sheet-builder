@@ -292,7 +292,7 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
     const cpNpc = createNpcFromTemplate('cp_corp_sec', { id: 'npc_cp', name: 'Arasaka Guard' });
     const genericNpc = createNpcFromTemplate('mortal_security', { id: 'npc_gen', name: 'Generic Foe', systemId: 'generic', healthMax: 40 });
     const store = makeMemoryStore([legacyWod, badFormulaDnd, cpNpc, genericNpc]);
-    const onNpcRoll = vi.fn();
+    const onNpcRoll = vi.fn(() => ({ total: 19, rolls: [16] }));
 
     render(
       <StorytellerNpcView
@@ -314,6 +314,9 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
     const dndAtk = screen.getByTestId('npc-roll-physical-npc_dnd_bad');
     expect(dndAtk.textContent).toBe('ATTACK');
     expect(dndAtk.getAttribute('aria-label')?.startsWith('ATTACK')).toBe(true);
+    fireEvent.click(dndAtk);
+    expect(screen.getByTestId('gm-npc-status').textContent).toContain('Result 19');
+    expect(screen.getByTestId('gm-npc-status').textContent).not.toContain('SUC');
     fireEvent.click(screen.getByTestId('npc-hp-inc-npc_dnd_bad'));
     expect(screen.getByTestId('npc-hp-inc-npc_dnd_bad').getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(screen.getByTestId('npc-hp-dec-npc_dnd_bad'));
