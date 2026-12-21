@@ -52,7 +52,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, ruleVar
     const healthMax = clamp(draft.healthMax, 1, maxHpCap), healthAggravated = Math.min(npc.healthAggravated, healthMax);
     const rawDmg = draft.damageFormula.trim();
     const prevDmg = mode === 'dnd5e' ? npc.systemStats?.dnd5e?.damageFormula : npc.systemStats?.cyberpunk?.damageFormula;
-    const validDmg = isValidDamageFormula(rawDmg) ? rawDmg : (rawDmg ? prevDmg : undefined);
+    const validDmg = isValidDamageFormula(rawDmg) ? rawDmg : (rawDmg && isValidDamageFormula(prevDmg) ? prevDmg : undefined);
     const systemStats = mode === 'dnd5e'
       ? { ...npc.systemStats, dnd5e: { ac: clamp(draft.ac, 1, 30), ...(draft.cr.trim() ? { cr: draft.cr.trim().slice(0, 8) } : {}), initBonus: clamp(draft.initBonus, -10, 20), attackBonus: clamp(draft.attackBonus, -5, 20), ...(validDmg ? { damageFormula: validDmg } : {}) } }
       : mode === 'cyberpunk'
@@ -97,7 +97,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, ruleVar
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 mb-1">
             <span className="gm-npc-pill">{t(archetypeLabelKey as TranslationKey)}</span>
-            <span className="gm-npc-pill">{t(`vtt.rules.system.${mode}` as TranslationKey)}</span>
+            <span className="gm-npc-pill">{t((npc.systemId === 'generic' ? 'vtt.rules.system.generic' : `vtt.rules.system.${mode}`) as TranslationKey)}</span>
             {!isCombat && <span className="gm-npc-pill">{t('storyteller.npc.diffBadge', { diff: npc.difficulty })}</span>}
           </div>
           <h3 className="font-display text-base font-extrabold uppercase tracking-wide text-[var(--ink-primary)] break-words">{npc.name}</h3>
@@ -128,7 +128,7 @@ export const NpcStatblockCard: React.FC<NpcStatblockCardProps> = ({ npc, ruleVar
                 )}
                 {txtInput(`npc-dmg-${npc.id}`, 'damageFormula', t('storyteller.npc.dmgLabel'), 24)}
               </>
-            ) : WOD_FIELDS.map(([key, labelKey, min, max]) => numInput(key, t(labelKey), min, max))}
+            ) : WOD_FIELDS.map(([key, labelKey, min, max]) => numInput(key, t(labelKey), min, key === 'healthMax' ? maxHpCap : max))}
           </div>
           {txtInput(`npc-powers-${npc.id}`, 'powers', t('storyteller.npc.fieldPowers'))}
           <div className="flex flex-col gap-0.5">

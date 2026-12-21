@@ -144,7 +144,7 @@ export const StorytellerNpcView: React.FC<StorytellerNpcViewProps> = ({
           <label htmlFor="gm-npc-search-input" className="sr-only">{t('storyteller.searchAria')}</label>
           <Search className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
           <input id="gm-npc-search-input" type="search" data-testid="gm-npc-search" value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('storyteller.searchPlaceholder')} aria-label={t('storyteller.searchAria')} className="gm-npc-input mobile-touch-input w-full min-h-[36px] pl-8 pr-8" />
+            placeholder={t('storyteller.searchPlaceholder')} className="gm-npc-input mobile-touch-input w-full min-h-[36px] pl-8 pr-8" />
           {query.length > 0 && (
             <button type="button" onClick={() => setQuery('')} aria-label={t('searchBar.clearAria')}
               className="absolute top-1/2 right-1 -translate-y-1/2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--ink-muted)] cursor-pointer"><X className="w-3.5 h-3.5" aria-hidden="true" /></button>
