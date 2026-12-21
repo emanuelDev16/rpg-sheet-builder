@@ -3,7 +3,8 @@ import '../../test/setupJsdom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createTranslator } from '../../core/i18n';
-import { createNpcFromTemplate, type StorytellerNpc } from '../../core/storytellerNpcs';
+import { createNpcFromTemplate, npcToVttToken, type StorytellerNpc } from '../../core/storytellerNpcs';
+import { resolveNpcQuickRoll } from '../../core/storytellerNpcRolls';
 import type { StorytellerNpcStore } from '../../core/storytellerNpcStore';
 import type { NpcPoolKind } from './NpcStatblockCard';
 import { StorytellerNpcView } from './StorytellerNpcView';
@@ -349,5 +350,191 @@ describe('StorytellerNpcView UI (JSDOM)', () => {
     expect(screen.getByTestId('npc-card-npc_gen').querySelector('input')).toBeNull();
     fireEvent.click(screen.getByTestId('npc-edit-npc_gen'));
     expect(screen.getByLabelText('Max Health').getAttribute('max')).toBe('999');
+  });
+
+  it('filters starter archetypes across systems and hydrates legacy WoD NPC with WP bounds', async () => {
+    const legacyV20: StorytellerNpc = {
+      id: 'npc_legacy_v20', name: 'Elder Regent', archetype: 'vampire_neonate', systemId: 'wod',
+      physicalPool: 5, socialPool: 6, mentalPool: 6, healthMax: 7, healthSuperficial: 0,
+      healthAggravated: 0, willpowerMax: 2, willpowerSuperficial: 0, difficulty: 6,
+      powers: [], notes: '', updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const store = makeMemoryStore([legacyV20]);
+    render(
+      <StorytellerNpcView
+        t={t}
+        activeRulePreset="storyteller-v20"
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    const legacyBlock = await screen.findByTestId('npc-combat-block-npc_legacy_v20');
+    expect(legacyBlock.getAttribute('data-combat-mode')).toBe('wod-v20');
+    expect(legacyBlock.querySelectorAll('.gm-npc-pip')).toHaveLength(7);
+
+    const wpDec = screen.getByTestId('npc-wp-dec-npc_legacy_v20');
+    const wpInc = screen.getByTestId('npc-wp-inc-npc_legacy_v20');
+    expect(screen.getByTestId('npc-wp-val-npc_legacy_v20').textContent).toBe('2/2');
+    expect(wpInc.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(wpDec);
+    fireEvent.click(wpDec);
+    expect(screen.getByTestId('npc-wp-val-npc_legacy_v20').textContent).toBe('0/2');
+    expect(wpDec.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(wpDec);
+    expect(screen.getByTestId('npc-wp-val-npc_legacy_v20').textContent).toBe('0/2');
+    fireEvent.click(wpInc);
+    fireEvent.click(wpInc);
+    expect(screen.getByTestId('npc-wp-val-npc_legacy_v20').textContent).toBe('2/2');
+    expect(wpInc.getAttribute('aria-disabled')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('gm-sys-filter-wod-v5'));
+    expect(screen.getByTestId('gm-sys-filter-wod-v5').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-vampire_neonate')).toBeTruthy();
+    expect(screen.queryByTestId('gm-spawn-dnd_guard')).toBeNull();
+    expect(screen.queryByTestId('gm-spawn-cp_corp_sec')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('gm-sys-filter-dnd5e'));
+    expect(screen.getByTestId('gm-sys-filter-dnd5e').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-dnd_guard')).toBeTruthy();
+    expect(screen.queryByTestId('gm-spawn-vampire_neonate')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('gm-sys-filter-cyberpunk'));
+    expect(screen.getByTestId('gm-sys-filter-cyberpunk').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-cp_corp_sec')).toBeTruthy();
+    expect(screen.queryByTestId('gm-spawn-dnd_guard')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('gm-sys-filter-all'));
+    expect(screen.getByTestId('gm-sys-filter-all').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('gm-spawn-vampire_neonate')).toBeTruthy();
+    expect(screen.getByTestId('gm-spawn-dnd_guard')).toBeTruthy();
+    expect(screen.getByTestId('gm-spawn-cp_corp_sec')).toBeTruthy();
+  });
+
+  it('renders numeric HP > 20 for dnd5e/cyberpunk, SP armor badge, and enforces 0-HP floor', async () => {
+    const dnd = createNpcFromTemplate('dnd_guard', {
+      id: 'npc_dnd_hp', name: 'Ogre Brute', healthMax: 45,
+      systemStats: { dnd5e: { ac: 16, cr: '4', initBonus: 1, attackBonus: 6, damageFormula: '1d12+4' } },
+    });
+    const cp = createNpcFromTemplate('cp_corp_sec', {
+      id: 'npc_cp_hp', name: 'Trauma Heavy', healthMax: 35,
+      systemStats: { cyberpunk: { sp: 11, ref: 6, combatBase: 12, damageFormula: '3d6' } },
+    });
+    const cpDown = createNpcFromTemplate('cp_corp_sec', {
+      id: 'npc_cp_zero', name: 'Downed Solo', healthMax: 25, healthSuperficial: 25,
+      systemStats: { cyberpunk: { sp: 7, ref: 5, combatBase: 10, damageFormula: '2d6' } },
+    });
+    const store = makeMemoryStore([dnd, cp, cpDown]);
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={vi.fn()}
+        onSendNpcToVtt={vi.fn(async () => true)}
+      />,
+    );
+
+    const dndBlock = await screen.findByTestId('npc-combat-block-npc_dnd_hp');
+    const cpBlock = screen.getByTestId('npc-combat-block-npc_cp_hp');
+    expect(dndBlock.querySelectorAll('.gm-npc-pip')).toHaveLength(0);
+    expect(cpBlock.querySelectorAll('.gm-npc-pip')).toHaveLength(0);
+    expect(cpBlock.textContent).toContain('SP 11');
+
+    expect(screen.getByTestId('npc-hp-val-npc_dnd_hp').textContent).toBe('45/45');
+    fireEvent.click(screen.getByTestId('npc-hp-dec-npc_dnd_hp'));
+    expect(screen.getByTestId('npc-hp-val-npc_dnd_hp').textContent).toBe('44/45');
+    fireEvent.click(screen.getByTestId('npc-hp-inc-npc_dnd_hp'));
+    expect(screen.getByTestId('npc-hp-val-npc_dnd_hp').textContent).toBe('45/45');
+
+    expect(screen.getByTestId('npc-hp-val-npc_cp_hp').textContent).toBe('35/35');
+    fireEvent.click(screen.getByTestId('npc-hp-dec-npc_cp_hp'));
+    expect(screen.getByTestId('npc-hp-val-npc_cp_hp').textContent).toBe('34/35');
+    fireEvent.click(screen.getByTestId('npc-hp-inc-npc_cp_hp'));
+    expect(screen.getByTestId('npc-hp-val-npc_cp_hp').textContent).toBe('35/35');
+
+    const zeroDec = screen.getByTestId('npc-hp-dec-npc_cp_zero');
+    expect(screen.getByTestId('npc-hp-val-npc_cp_zero').textContent).toBe('0/25');
+    expect(zeroDec.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(zeroDec);
+    expect(screen.getByTestId('npc-hp-val-npc_cp_zero').textContent).toBe('0/25');
+  });
+
+  it('triggers quick rolls and sends VTT tokens preserving system metadata', async () => {
+    const dnd = createNpcFromTemplate('dnd_guard', {
+      id: 'npc_vtt_dnd', name: 'Iron Knight', healthMax: 45,
+      systemStats: { dnd5e: { ac: 16, cr: '4', initBonus: 1, attackBonus: 6, damageFormula: '1d12+4' } },
+    });
+    const cp = createNpcFromTemplate('cp_corp_sec', {
+      id: 'npc_vtt_cp', name: 'Net Guard', healthMax: 35,
+      systemStats: { cyberpunk: { sp: 11, ref: 6, combatBase: 12, damageFormula: '3d6' } },
+    });
+    const wod: StorytellerNpc = {
+      id: 'npc_vtt_wod', name: 'Brujah Enforcer', archetype: 'vampire_neonate', systemId: 'wod',
+      physicalPool: 6, socialPool: 4, mentalPool: 3, healthMax: 7, healthSuperficial: 0,
+      healthAggravated: 0, willpowerMax: 5, willpowerSuperficial: 0, difficulty: 3,
+      powers: [], notes: '', updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const store = makeMemoryStore([dnd, cp, wod]);
+    const onNpcRoll = vi.fn((npc: StorytellerNpc, kind: NpcPoolKind) => {
+      const r = resolveNpcQuickRoll(npc, kind, () => 0.5);
+      return { total: r.total, rolls: r.rolls };
+    });
+    const sent: Array<{ npc: StorytellerNpc; token: ReturnType<typeof npcToVttToken> }> = [];
+    const onSendNpcToVtt = vi.fn(async (npc: StorytellerNpc) => {
+      sent.push({ npc, token: npcToVttToken(npc, { x: 128, y: 128 }) });
+      return true;
+    });
+
+    render(
+      <StorytellerNpcView
+        t={t}
+        storeOverride={store}
+        onBackToSheet={vi.fn()}
+        onNpcRoll={onNpcRoll}
+        onSendNpcToVtt={onSendNpcToVtt}
+      />,
+    );
+
+    await screen.findByTestId('npc-card-npc_vtt_dnd');
+    fireEvent.click(screen.getByTestId('npc-hp-dec-npc_vtt_dnd'));
+    for (const kind of ['physical', 'social', 'mental'] as const) {
+      fireEvent.click(screen.getByTestId(`npc-roll-${kind}-npc_vtt_dnd`));
+      expect(screen.getByTestId('gm-npc-status').textContent).toContain('Result');
+      expect(screen.getByTestId('gm-npc-status').textContent).not.toContain('SUC');
+    }
+    fireEvent.click(screen.getByTestId('npc-send-vtt-npc_vtt_dnd'));
+
+    fireEvent.click(screen.getByTestId('npc-hp-dec-npc_vtt_cp'));
+    for (const kind of ['physical', 'social', 'mental'] as const) {
+      fireEvent.click(screen.getByTestId(`npc-roll-${kind}-npc_vtt_cp`));
+      expect(screen.getByTestId('gm-npc-status').textContent).toContain('Result');
+      expect(screen.getByTestId('gm-npc-status').textContent).not.toContain('SUC');
+    }
+    fireEvent.click(screen.getByTestId('npc-send-vtt-npc_vtt_cp'));
+
+    fireEvent.click(screen.getByTestId('npc-roll-physical-npc_vtt_wod'));
+    expect(screen.getByTestId('gm-npc-status').textContent).toContain('SUC');
+    fireEvent.click(screen.getByTestId('npc-send-vtt-npc_vtt_wod'));
+
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(onNpcRoll).toHaveBeenCalledTimes(7);
+
+    const [dndSent, cpSent, wodSent] = sent;
+    expect(dndSent.npc.systemId).toBe('dnd5e');
+    expect(dndSent.npc.systemStats?.dnd5e?.ac).toBe(16);
+    expect(dndSent.token).toMatchObject({ ac: 16, hpCurrent: 44, hpMax: 45, isHidden: true });
+    expect(dndSent.token.sp).toBeUndefined();
+
+    expect(cpSent.npc.systemId).toBe('cyberpunk');
+    expect(cpSent.npc.systemStats?.cyberpunk?.sp).toBe(11);
+    expect(cpSent.token).toMatchObject({ sp: 11, hpCurrent: 34, hpMax: 35, isHidden: true });
+    expect(cpSent.token.ac).toBeUndefined();
+
+    expect(wodSent.token).toMatchObject({ hpCurrent: 7, hpMax: 7, isHidden: true });
+    expect(wodSent.token.ac).toBeUndefined();
+    expect(wodSent.token.sp).toBeUndefined();
   });
 });
